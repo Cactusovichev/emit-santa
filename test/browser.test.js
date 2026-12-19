@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import packagedChromium from '@sparticuz/chromium';
+import {PGlite} from '@electric-sql/pglite';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+
+test('phone browser: complete separate participant and organizer flow', {timeout:30000}, async()=>{
+ const db=new PGlite(), invite=randomUUID(), adminKey=randomUUID();
+ const session=await chromium.launch({executablePath:process.env.CHROMIUM || await packagedChromium.executablePath(), args:['--no-sandbox']});
+ const server=createServer(async(req,res)=>{
+  try {
+   const path=new URL(req.url,'http://localhost').pathname;
+   if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw)$/);
+   if(rpc){
+    let body=''; for await(const part of req) body+=part;
+    await db.exec('set role anon');
+    try{
+     const r=await db.query('select public.santa_'+rpc[1]+'($1::jsonb) as v',[JSON.stringify(JSON.parse(body).p)]);
+     return res.end(JSON.stringify(r.rows[0].v));
+    } catch(e){res.statusCode=400;return res.end(JSON.stringify({message:e.message}))}
+   }
+   const name=path==='/'?'index.html':path.slice(1);
+   const mime={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml'};
+   const content=await readFile(new URL('../docs/'+name,import.meta.url));
+   res.writeHead(200,{'Content-Type':mime[name.split('.').at(-1)]||'application/octet-stream'});res.end(content);
+  }catch{res.statusCode=404;res.end('Not found')}
+ });
+ try {
+  await db.exec('create role anon; create role authenticated;');
+  await db.exec(await readFile(new URL('../backend/schema.sql',import.meta.url),'utf8'));
+  await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const join=async(name,wishes)=>{
+   const p=await session.newPage({viewport:{width:375,height:812}});
+   p.setDefaultTimeout(5000);await p.goto(origin+'/#join='+invite);
+   assert.equal(await p.title(),'Тайный Дед Мороз ЭМИТ');
+   await p.getByLabel('Имя или псевдоним').fill(name);
+   await p.getByLabel('Что хотелось бы получить?').fill(wishes);
+   await p.getByRole('button',{name:'Отправить анкету'}).click();
+   await p.getByText('Анкета принята').waitFor();
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),375);
+   return p;
+  };
+  const a=await join('Миша','Книга'), b=await join('Варя','Какао');
+  const admin=await session.newPage();
+  await admin.goto(origin+'/#admin='+adminKey);
+  await admin.getByText('Миша',{exact:true}).waitFor();
+  await admin.getByLabel('Бюджет на подарок, ₽').fill('700');
+  await admin.getByRole('button',{name:'Закрыть запись'}).click();
+  await admin.getByRole('button',{name:'Провести жеребьёвку'}).click();
+  await admin.getByRole('button',{name:'Подтвердить жеребьёвку'}).click();
+  await admin.getByText('Жеребьёвка завершена').waitFor();
+  await a.reload();
+  await a.getByText('Варя',{exact:true}).waitFor();
+  await a.getByText('Какао',{exact:true}).waitFor();
+  await b.reload();
+  await b.getByText('Книга',{exact:true}).waitFor();
+  await a.getByRole('button',{name:'Еловый лес'}).click();
+  if(process.env.PREVIEW_FILE)await a.screenshot({path:process.env.PREVIEW_FILE,fullPage:true});
+  assert.equal(await a.locator('html').getAttribute('data-theme'),'forest');
+ } finally {server.close();await session.close();await db.close()}
+});
