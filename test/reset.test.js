@@ -8,7 +8,7 @@ test('confirmed admin reset invalidates only the round, not access links', async
  const db=new PGlite({extensions:{pgcrypto}});
  try {
   await db.exec('create role anon; create role authenticated;');
-  for(const file of ['schema.sql','organizer-password.sql','reset-round.sql']){
+  for(const file of ['schema.sql','organizer-password.sql','reset-round.sql','reset-round-scope.sql']){
    await db.exec(await readFile(new URL('../backend/'+file,import.meta.url),'utf8'));
   }
   const invite=uid(),admin=uid(),a=uid(),b=uid(),password=uid();

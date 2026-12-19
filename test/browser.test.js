@@ -35,6 +35,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/schema.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/organizer-password.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/reset-round.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/reset-round-scope.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
