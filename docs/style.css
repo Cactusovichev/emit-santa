@@ -150,3 +150,23 @@
 .draw-summary div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 0}
 .draw-summary dd{margin:0;text-align:right;font-weight:bold}
 @media(max-width:600px){#box .draw-summary~.row{display:flex;flex-direction:column;align-items:stretch}#box .draw-summary~.row button{min-height:52px;width:100%}}
+
+.profile-form label input,.profile-form label textarea{font-size:16px}
+.profile-form .profile-submit{width:100%;min-height:48px}
+.profile-private{font-size:15px}
+.photo-row,.recipient-person{display:flex;align-items:center;gap:14px;margin:12px 0;flex-wrap:wrap}
+.photo-placeholder,.photo-preview,.recipient-photo{border-radius:50%;object-fit:cover;flex:none}
+.photo-placeholder,.photo-preview{width:72px;height:72px}
+.photo-placeholder{display:grid;place-items:center;border:1px dashed #d39990;color:#a81023;font-size:26px}
+.photo-actions{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.photo-actions button{min-height:44px;padding:8px 12px}
+.photo-actions small{display:block;width:100%}
+.photo-message:empty{display:none}
+.photo-message{color:#831023;font-size:15px}
+.recipient-person{margin:0 0 20px}
+.recipient-person h3{margin:0;color:#a81023;font-size:clamp(23px,5vw,31px)}
+.recipient-person div{min-width:0}
+.recipient-photo{width:88px;height:88px}
+.recipient-channel{color:#a81023;text-decoration:underline;text-underline-offset:3px}
+.avoid-gift .wish{margin:4px 0 0}
+@media(max-width:600px){.recipient-person:has(.recipient-photo){flex-direction:column;text-align:center}.photo-row{gap:9px}}

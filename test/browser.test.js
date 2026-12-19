@@ -36,16 +36,34 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/organizer-password.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/reset-round.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/reset-round-scope.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/participant-profile.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
-  const join=async(name,wishes)=>{
+  const join=async(name,wishes,photo=false)=>{
    const p=await session.newPage({viewport:{width:375,height:812}});
    p.setDefaultTimeout(5000);await p.goto(origin+'/#join='+invite);
    await p.getByRole('link',{name:/Участвовать/}).click();
    assert.equal(await p.title(),'Тайный Дед Мороз ЭМИТ');
-   await p.getByLabel('Псевдоним').fill(name);
+   await p.getByLabel('Имя и фамилия',{exact:true}).waitFor();
+   await p.getByLabel('Имя и фамилия',{exact:true}).fill(name);
+   await p.getByLabel('Увлечения',{exact:true}).fill(photo?'Фотография':'Шахматы');
+   if(photo){
+     const png=Buffer.from(await p.evaluate(()=>{
+       const c=document.createElement('canvas');c.width=c.height=64;
+       const ctx=c.getContext('2d');ctx.fillStyle='#bd1427';ctx.fillRect(0,0,64,64);
+       return c.toDataURL('image/png').split(',')[1];
+     }),'base64');
+     const file={name:'portrait.png',mimeType:'image/png',buffer:png};
+     await p.locator('#profile-photo').setInputFiles(file);
+     await p.getByRole('button',{name:'Удалить фото',exact:true}).waitFor();
+     await p.getByRole('button',{name:'Удалить фото',exact:true}).click();
+     assert.equal(await p.getByLabel('Увлечения',{exact:true}).inputValue(),'Фотография');
+     await p.locator('#profile-photo').setInputFiles(file);
+     await p.getByRole('button',{name:'Заменить фото',exact:true}).waitFor();
+     await p.getByLabel(/Telegram-канал/).fill('https://t.me/emit_demo');
+   }
    await p.getByLabel('Пожелания').fill(wishes);
    await p.getByRole('button',{name:/Отправить анкету/}).click();
    await p.getByText(/Анкета принята/).waitFor();
@@ -81,7 +99,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   await publicPage.getByRole('button',{name:'Выйти',exact:true}).click();
   await publicPage.getByRole('heading',{name:/Тайный Дед Мороз ЭМИТ/}).waitFor();
-  const a=await join('Миша','Книга'), b=await join('Варя','Какао');
+  const a=await join('Миша Зимин','Книга'), b=await join('Варя Снегова','Какао',true);
   assert.match(a.url(),/#me=[0-9a-f-]{36}$/u);
   await a.getByText('Идёт запись',{exact:true}).waitFor();
   assert.equal(await a.getByRole('button',{name:'Скопировать личную ссылку'}).count(),1);
@@ -101,8 +119,9 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const admin=await session.newPage();
   admin.setDefaultTimeout(5000);
   await admin.goto(origin+'/#admin='+adminKey);
-  await admin.getByText('Миша',{exact:true}).waitFor();
+  await admin.getByText('Миша Зимин',{exact:true}).waitFor();
   assert.equal(await admin.locator('#org-open').isVisible(),false);
+  assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|emit_demo/u);
   await admin.getByLabel(/бюджет на подарок/i).fill('700');
   await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
   await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
@@ -118,10 +137,18 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await admin.getByText(/Жеребьёвка прошла/).waitFor();
   await a.reload();
   await a.getByText('Твой получатель определён',{exact:true}).waitFor();
-  await a.getByText('Варя',{exact:true}).waitFor();
+  await a.getByText('Варя Снегова',{exact:true}).waitFor();
   await a.getByText('Какао',{exact:true}).waitFor();
   await b.reload();
   await b.getByText('Книга',{exact:true}).waitFor();
+  await a.getByText('Фотография',{exact:true}).waitFor();
+  const portrait=a.getByRole('img',{name:'Фото получателя'});
+  await portrait.waitFor();
+  await a.waitForFunction(()=>document.querySelector('.recipient-photo')?.naturalWidth>0);
+  assert.match(await portrait.getAttribute('src'),/^data:image\/jpeg;base64,/u);
+  assert.equal(await a.getByRole('link',{name:/Открыть Telegram-канал/}).getAttribute('href'),'https://t.me/emit_demo');
+  assert.equal(await b.getByRole('img',{name:'Фото получателя'}).count(),0);
+  assert.equal(await b.getByRole('link',{name:/Открыть Telegram-канал/}).count(),0);
   for (const page of [a,b,admin]) {
    assert.equal(await page.locator('.themes, [data-theme]').count(),0);
    assert.doesNotMatch(await page.locator('body').innerText(),/актив/iu);

@@ -16,7 +16,9 @@ function saveSession(value){
 }
 const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
-  invalid_form: 'Проверь поля анкеты или сумму бюджета.',
+  invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
+  invalid_telegram: 'Укажи ссылку на Telegram-канал в формате https://t.me/название.',
+  invalid_portrait: 'Не удалось сохранить фото. Попробуй другое или удали его.',
   closed: 'Запись уже закрыта.',
   need_two: 'Для жеребьёвки нужны хотя бы два человека.',
   close_first: 'Сначала закрой запись.',
@@ -46,7 +48,7 @@ async function recoverPersonal(){
   const key=rememberedKey;
   if(!key)return null;
   try {
-    await rpc('me',{key});
+    await rpc('me',{key,summary:true});
     return rememberedKey===key?key:null;
   } catch(error) {
     if(error.message==='invalid_key'&&rememberedKey===key)rememberPersonal(null);
@@ -145,35 +147,116 @@ function invitation(invite,budget,personalKey){
     art+'</div><div class="steps">'+steps.map(([title,text],i)=>'<section><span class="num">'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+text+'</p></div></section>').join('')+'</div>';
   app.removeAttribute('aria-busy');
 }
+const telegramLink = /^https:\/\/t[.]me\/[A-Za-z0-9_]{1,64}$/u;
+const jpegPayload = /^[A-Za-z0-9+/]+={0,2}$/u;
+async function preparePhoto(file){
+  if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('invalid_portrait');
+  const bitmap=await createImageBitmap(file);
+  const canvas=document.createElement('canvas');
+  try {
+    const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.fillStyle='#fffdf6';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for(const quality of [.84,.69,.52]){
+      const payload=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+      if(payload&&payload.length<=196608&&jpegPayload.test(payload))return payload;
+    }
+    throw new Error('invalid_portrait');
+  } finally {bitmap.close();}
+}
 function form(invite,info){
-  card(`<h2>Твоя анкета</h2><p>Напиши так, чтобы тебя узнали. Не указывай фамилию, контакты, адрес или другую личную информацию.</p>
-    <form><label>Псевдоним<input name="name" autocomplete="nickname" minlength="2" maxlength="80" placeholder="Например, Саша из хора" required></label>
-    <label>Пожелания<textarea name="wishes" maxlength="800" placeholder="Что тебя порадует?" required></textarea></label>
-    <label>Что не дарить <small>· необязательно</small><textarea name="avoid" maxlength="400"></textarea></label>
-    <button>Отправить анкету →</button></form>`+detail(info.budget));
-  const f=app.querySelector('form');
-  let key;
+  card(`<h2>Расскажи о себе</h2><p>Помоги своему Тайному Деду Морозу выбрать подарок, который тебе понравится.</p>
+    <form class="profile-form"><label>Имя и фамилия<input name="name" autocomplete="name" maxlength="80" placeholder="Например, Анна Смирнова" required></label>
+    <label>Увлечения<textarea name="interests" maxlength="500" placeholder="Чем любишь заниматься в свободное время?" required></textarea></label>
+    <label>Пожелания<textarea name="wishes" maxlength="800" placeholder="Что тебе хотелось бы получить?" required></textarea></label>
+    <label>Что не дарить <small>· необязательно</small><textarea name="avoid" maxlength="400" placeholder="Что тебе точно не пригодится?"></textarea></label>
+    <hr><h3>Ещё немного о тебе</h3>
+    <span id="photo-label"><strong>Фото</strong> <small>· необязательно</small></span>
+    <div class="photo-row">
+      <span class="photo-placeholder" aria-hidden="true">◎</span>
+      <img class="photo-preview" alt="Предпросмотр фото" hidden>
+      <div class="photo-actions"><input id="profile-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-labelledby="photo-label" hidden>
+        <button type="button" class="light" data-photo-select>Добавить фото</button>
+        <button type="button" class="light" data-photo-clear hidden>Удалить фото</button>
+        <small>JPG, PNG или WebP до 8 МБ</small>
+      </div>
+    </div><p class="photo-message" role="status"></p>
+    <label>Telegram-канал <small>· необязательно</small><input type="url" name="telegram" maxlength="77" placeholder="https://t.me/…"></label>
+    <p class="note profile-private"><span aria-hidden="true">🔒</span> Твои увлечения, фото и канал увидит только тот, кто будет дарить тебе подарок, и только после жеребьёвки.</p>
+    <button class="profile-submit" type="submit">Отправить анкету →</button></form>`+detail(info.budget));
+  const f=app.querySelector('form'), b=f.querySelector('[type=submit]');
+  const file=f.querySelector('#profile-photo'), preview=f.querySelector('.photo-preview');
+  const placeholder=f.querySelector('.photo-placeholder'), select=f.querySelector('[data-photo-select]');
+  const clear=f.querySelector('[data-photo-clear]'), photoStatus=f.querySelector('.photo-message');
+  const name=f.elements.name, interests=f.elements.interests, telegram=f.elements.telegram;
+  let key, portrait='', photoJob=0, preparing=false, submitting=false;
+  const syncForm=()=>{
+    b.disabled=preparing||submitting;
+    select.disabled=preparing||submitting;
+    clear.disabled=preparing||submitting;
+  };
+  select.onclick=()=>file.click();
+  clear.onclick=()=>{
+    ++photoJob;portrait='';file.value='';preview.removeAttribute('src');preview.hidden=true;
+    placeholder.hidden=false;clear.hidden=true;select.textContent='Добавить фото';photoStatus.textContent='';
+    select.focus();
+  };
+  file.addEventListener('change',async()=>{
+    const chosen=file.files[0];file.value='';
+    if(!chosen)return;
+    const job=++photoJob;
+    preparing=true;syncForm();
+    photoStatus.textContent='Подготавливаем фото…';
+    try {
+      const prepared=await preparePhoto(chosen);
+      if(job!==photoJob)return;
+      portrait=prepared;preview.src='data:image/jpeg;base64,'+portrait;preview.hidden=false;
+      placeholder.hidden=true;clear.hidden=false;select.textContent='Заменить фото';
+      photoStatus.textContent='';
+    } catch {
+      if(job===photoJob)photoStatus.textContent=portrait?'Не удалось заменить фото. Предыдущее фото сохранено.':'Не удалось добавить фото. Попробуй другое или продолжи без него.';
+    } finally {if(job===photoJob){preparing=false;syncForm();}}
+  });
+  for(const field of [name,interests,telegram])field.addEventListener('input',()=>field.setCustomValidity(''));
   f.addEventListener('submit',async e=>{
     e.preventDefault();
-    const b=f.querySelector('button');
     if(b.disabled)return;
-    const nav=requestNumber;b.disabled=true;
+    const fullName=name.value.trim().replace(/\s+/gu,' ');
+    const channel=telegram.value.trim();
+    name.setCustomValidity(/\S+ \S+/u.test(fullName)?'':'Введи имя и фамилию.');
+    interests.setCustomValidity(interests.value.trim()?'':'Напиши хотя бы одно увлечение.');
+    telegram.setCustomValidity(!channel||telegramLink.test(channel)?'':messages.invalid_telegram);
+    if(!f.reportValidity())return;
+    const nav=requestNumber;submitting=true;syncForm();
     try {
       key ??= crypto.randomUUID();
-      await rpc('join',{invite,key,...Object.fromEntries(new FormData(f))});
+      await rpc('join',{invite,key,profile:1,...Object.fromEntries(new FormData(f)),name:fullName,portrait});
       rememberPersonal(key);
       if(nav!==requestNumber) return;
       history.replaceState(null,'',url({me:key}));
       await route();
     } catch(error) {if(nav===requestNumber)status(message(error),true);}
-    finally{b.disabled=false;}
+    finally{submitting=false;syncForm();}
   });
 }
 function personal(key,state){
   const r=state.recipient;
   if(r){
-    card('<p class="player-status">Твой получатель определён</p><h2>Подарок для…</h2><h3>'+escape(r.name)+'</h3><p class="wish">'+escape(r.wishes)+'</p>'+
-      (r.avoid?'<strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p>':'')+detail(state.budget));
+    const showPhoto=typeof r.portrait==='string'&&r.portrait.length<=196608&&jpegPayload.test(r.portrait);
+    card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2><div class="recipient-person">'+
+      (showPhoto?'<img class="recipient-photo" alt="Фото получателя">':'')+'<div><h3>'+escape(r.name)+'</h3>'+
+      (telegramLink.test(r.telegram||'')?'<a class="recipient-channel" href="'+escape(r.telegram)+'" target="_blank" rel="noopener noreferrer">Открыть Telegram-канал ↗</a>':'')+
+      '</div></div>'+(r.interests?'<strong>Чем увлекается</strong><p class="wish">'+escape(r.interests)+'</p>':'')+
+      '<strong>Что хочется получить</strong><p class="wish">'+escape(r.wishes)+'</p>'+
+      (r.avoid?'<div class="note avoid-gift"><strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p></div>':'')+detail(state.budget));
+    if(showPhoto){
+      const image=app.querySelector('.recipient-photo');
+      image.addEventListener('error',()=>image.remove(),{once:true});
+      image.src='data:image/jpeg;base64,'+r.portrait;
+    }
     return;
   }
   const closed=state.status==='closed';
