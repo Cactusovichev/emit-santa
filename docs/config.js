@@ -1,3 +1,2 @@
-// Only use the project URL and client publishable (sb_publishable_...) key here.
-// Empty values keep live registration disabled. Never paste an admin link or a service-role key.
-export const config={url:'',key:''};
+// Public client configuration. No admin, invitation or service-role credentials here.
+export const config={url:"https://ihqpajcaxexwppnnvsqi.supabase.co",key:"sb_publishable_CVj2GEPkfo4h54LFbx9eLA_W91tVCK_"};
