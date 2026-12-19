@@ -170,3 +170,19 @@
 .recipient-channel{color:#a81023;text-decoration:underline;text-underline-offset:3px}
 .avoid-gift .wish{margin:4px 0 0}
 @media(max-width:600px){.recipient-person:has(.recipient-photo){flex-direction:column;text-align:center}.photo-row{gap:9px}}
+
+.profile-consent-check{margin:-7px 0 18px;font-size:15px}
+.profile-consent-check label{display:flex;align-items:flex-start;gap:8px;font-weight:normal}
+.profile-consent-check input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:#bd1427}
+.profile-consent p{margin:5px 0 10px}
+.profile-consent button,.application-row button,#application-dialog button{min-height:44px}
+.consent-confirmed{font-size:15px;color:#775352}
+.application-row{display:flex;gap:6px 12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.application-row button,.application-private{padding:7px 12px;border-radius:20px;font-size:15px}
+.application-private{background:#ffefe2}
+#application-dialog{border-top:7px solid #c51329;max-height:88dvh;overflow:auto;width:min(92%,520px)}
+#application-dialog header{padding:0;margin:0 0 12px;flex-wrap:nowrap}
+#application-dialog header h2{margin-bottom:0}
+#application-dialog header button{margin:0;padding:5px 13px;font-size:22px;flex:none}
+#application-dialog .recipient-photo{width:80px;height:80px}
+@media(max-width:600px){.application-row{flex-direction:column;align-items:flex-start;justify-content:start}#application-dialog .recipient-person{align-items:flex-start;text-align:left}}

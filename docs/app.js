@@ -2,6 +2,7 @@ import {config} from './config.js?v=20261219-db1';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#box');
+const applicationDialog = document.querySelector('#application-dialog');
 const art = document.querySelector('#art').innerHTML;
 const gate = document.querySelector('#org-login');
 const organizerEntry = document.querySelector('#org-open');
@@ -16,6 +17,7 @@ function saveSession(value){
 }
 const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
+  profile_unavailable: 'Анкета недоступна. Обнови список участников.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
   invalid_telegram: 'Укажи личный @username из настроек Telegram. Не номер телефона и не ссылку на канал.',
   invalid_portrait: 'Не удалось сохранить фото. Попробуй другое или удали его.',
@@ -186,7 +188,8 @@ function form(invite,info){
         <small>JPG, PNG или WebP до 8 МБ</small>
       </div>
     </div><p class="photo-message" role="status"></p>
-    <p class="note profile-private"><span aria-hidden="true">🔒</span> Твои увлечения, фото и личный Telegram увидит только тот, кто будет дарить тебе подарок, и только после жеребьёвки.</p>
+    <p class="note profile-private"><span aria-hidden="true">🔒</span> Твою анкету увидят организатор игры и тот, кто будет дарить тебе подарок. Даритель получит доступ только после жеребьёвки.</p>
+    <div class="profile-consent-check"><label><input type="checkbox" name="organizer_access" required>Понимаю, кто увидит мою анкету</label></div>
     <button class="profile-submit" type="submit">Отправить анкету →</button></form>`+detail(info.budget));
   const f=app.querySelector('form'), b=f.querySelector('[type=submit]');
   const file=f.querySelector('#profile-photo'), preview=f.querySelector('.photo-preview');
@@ -234,7 +237,7 @@ function form(invite,info){
     const nav=requestNumber;submitting=true;syncForm();
     try {
       key ??= crypto.randomUUID();
-      await rpc('join',{invite,key,profile:2,...Object.fromEntries(new FormData(f)),name:fullName,telegram_username:username,portrait});
+      await rpc('join',{invite,key,profile:2,...Object.fromEntries(new FormData(f)),name:fullName,telegram_username:username,portrait,organizer_access:f.elements.organizer_access.checked});
       rememberPersonal(key);
       if(nav!==requestNumber) return;
       history.replaceState(null,'',url({me:key}));
@@ -243,31 +246,69 @@ function form(invite,info){
     finally{submitting=false;syncForm();}
   });
 }
+function profileContents(r,organizer=false){
+  const showPhoto=typeof r.portrait==='string'&&r.portrait.length<=196608&&jpegPayload.test(r.portrait);
+  return '<div class="recipient-person">'+
+    (showPhoto?'<img class="recipient-photo" alt="'+(organizer?'Фото участника':'Фото получателя')+'">':'')+'<div><h3>'+escape(r.name)+'</h3>'+
+    (telegramName.test(r.telegram_username||'')?'<a class="recipient-channel" href="https://t.me/'+escape(r.telegram_username)+'" target="_blank" rel="noopener noreferrer">@'+escape(r.telegram_username)+'</a>':'')+
+    '</div></div>'+(r.interests?'<strong>'+(organizer?'Увлечения':'Чем увлекается')+'</strong><p class="wish">'+escape(r.interests)+'</p>':'')+
+    '<strong>'+(organizer?'Пожелания':'Что хочется получить')+'</strong><p class="wish">'+escape(r.wishes)+'</p>'+
+    (r.avoid?'<div class="note avoid-gift"><strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p></div>':'');
+}
+function showPortrait(root,profile){
+  const image=root.querySelector('.recipient-photo');
+  if(!image)return;
+  image.addEventListener('error',()=>image.remove(),{once:true});
+  image.src='data:image/jpeg;base64,'+profile.portrait;
+}
+function consentBlock(state){
+  if(state.organizer_access===true)return '<p class="consent-confirmed">✓ Ты разрешил организатору просматривать анкету.</p>';
+  if(state.organizer_access!==false)return '';
+  return '<section class="note profile-consent"><strong>Разрешить просмотр анкеты?</strong><p>Организатор сможет видеть твою анкету, включая фото и Telegram, если ты их добавил. Это необязательно и не влияет на участие в игре.</p><button class="light" data-allow-profile>Разрешить просмотр</button></section>';
+}
+function consentButton(key){
+  button('[data-allow-profile]',async()=>{const nav=requestNumber;await rpc('consent',{key,allow:true});if(nav===requestNumber)await route();});
+}
 function personal(key,state){
   const r=state.recipient;
   if(r){
-    const showPhoto=typeof r.portrait==='string'&&r.portrait.length<=196608&&jpegPayload.test(r.portrait);
-    card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2><div class="recipient-person">'+
-      (showPhoto?'<img class="recipient-photo" alt="Фото получателя">':'')+'<div><h3>'+escape(r.name)+'</h3>'+
-      (telegramName.test(r.telegram_username||'')?'<a class="recipient-channel" href="https://t.me/'+escape(r.telegram_username)+'" target="_blank" rel="noopener noreferrer">@'+escape(r.telegram_username)+'</a>':'')+
-      '</div></div>'+(r.interests?'<strong>Чем увлекается</strong><p class="wish">'+escape(r.interests)+'</p>':'')+
-      '<strong>Что хочется получить</strong><p class="wish">'+escape(r.wishes)+'</p>'+
-      (r.avoid?'<div class="note avoid-gift"><strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p></div>':'')+detail(state.budget));
-    if(showPhoto){
-      const image=app.querySelector('.recipient-photo');
-      image.addEventListener('error',()=>image.remove(),{once:true});
-      image.src='data:image/jpeg;base64,'+r.portrait;
-    }
+    card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2>'+profileContents(r)+detail(state.budget)+consentBlock(state));
+    showPortrait(app,r);
+    consentButton(key);
     return;
   }
   const closed=state.status==='closed';
   card('<h2>Ты в игре!</h2><p>Анкета принята. Сохрани личную ссылку, чтобы узнать, кому дарить подарок.</p><div class="save-link"><label>Твоя личная ссылка<input class="personal-link" aria-label="Личная ссылка" readonly></label><button data-copy>Скопировать личную ссылку</button></div><p class="link-help">Добавь ссылку в закладки или сохрани в Избранном. Никому её не пересылай.</p><div class="note player-progress"><strong>'+
     (closed?'Запись закрыта, ждём жеребьёвку':'Идёт запись')+'</strong><p>'+
     (closed?'Организатор готовится провести жеребьёвку.':'Ждём остальных участников.')+
-    '</p><p>Уведомлений пока нет. Заглядывай сюда, чтобы проверить результат.</p><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget));
+    '</p><p>Уведомлений пока нет. Заглядывай сюда, чтобы проверить результат.</p><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget)+consentBlock(state));
   app.querySelector('.personal-link').value=url({me:key});
   copy('[data-copy]',url({me:key}));
   button('[data-refresh]',route);
+  consentButton(key);
+}
+let applicationRequest=0;
+applicationDialog.addEventListener('close',()=>{if(!applicationDialog.open){applicationRequest++;applicationDialog.textContent='';}});
+async function openApplication(key,id){
+  const request=++applicationRequest;
+  applicationDialog.innerHTML='<header><h2 id="application-title">Анкета участника</h2><button class="light" data-application-close aria-label="Закрыть окно" autofocus>×</button></header><div class="application-content"><p role="status">Открываем анкету…</p></div><button class="light" data-application-close>Закрыть</button>';
+  applicationDialog.querySelectorAll('[data-application-close]').forEach(x=>x.onclick=()=>applicationDialog.close());
+  applicationDialog.showModal();
+  const body=applicationDialog.querySelector('.application-content');
+  try{
+    const profile=await rpc('profile',{key,id});
+    if(!applicationDialog.open||request!==applicationRequest)return;
+    body.innerHTML=profileContents(profile,true);
+    showPortrait(body,profile);
+  }catch(error){
+    if(applicationDialog.open&&request===applicationRequest)body.querySelector('[role=status]').textContent=message(error);
+  }
+}
+function participantList(state){
+  if(!Array.isArray(state.participants))return state.names.map(n=>'<li>'+escape(n)+'</li>').join('');
+  return state.participants.map(p=>'<li><div class="application-row"><span>'+escape(p.name)+'</span>'+
+    (p.can_view===true&&keyShape.test(p.id||'')?'<button class="light" data-application-id="'+escape(p.id)+'">Открыть анкету →</button>':'<small class="application-private">Нет согласия на просмотр</small>')+
+    '</div></li>').join('');
 }
 function organizer(key,invite,state,sessionLogin=false){
   organizerEntry.hidden=true;
@@ -277,12 +318,13 @@ function organizer(key,invite,state,sessionLogin=false){
     '<div class="row">'+(keyShape.test(invite||'')?'<button data-invite>Скопировать приглашение</button>':'')+'<button class="light" data-refresh>Обновить список</button>'+(sessionLogin?'<button class="light" data-signout>Выйти</button>':'')+'</div><hr>'+
     (open?'<label>Общий бюджет на подарок, ₽ <small>· необязательно, сохраняется при закрытии записи</small><input type="number" min="1" max="100000" step="1" name="budget" placeholder="Без ограничения"></label><hr>':'')+
     '<h3>Участники · '+state.names.length+'</h3>'+
-    (state.names.length?'<ol class="names">'+state.names.map(n=>'<li>'+escape(n)+'</li>').join('')+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
+    (state.names.length?'<ol class="names">'+participantList(state)+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
     (open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
   if(keyShape.test(state.round||'')){
     app.querySelector('article').insertAdjacentHTML('beforeend', '<div class="reset-zone"> <button type="button" class="reset-trigger" id="reset-open" aria-haspopup="dialog" aria-controls="reset-dialog"> Обнулить и перезапустить </button> </div>');
     button('#reset-open',()=>openReset(key,state));
   }
+  app.querySelectorAll('[data-application-id]').forEach(b=>b.onclick=()=>openApplication(key,b.dataset.applicationId));
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
   button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
@@ -333,6 +375,7 @@ async function route(){
   organizerEntry.hidden=false;
   offerMyGame(null);
   if(dialog.open)dialog.close();
+  if(applicationDialog.open)applicationDialog.close();
   if(gate.open)gate.close();
   app.setAttribute('aria-busy','true');
   try {

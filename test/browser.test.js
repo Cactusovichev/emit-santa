@@ -15,7 +15,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -38,8 +38,12 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/reset-round-scope.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/participant-profile.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/participant-telegram.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/organizer-profiles.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
+  const existing=randomUUID();
+  await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
+
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   const join=async(name,wishes,photo=false)=>{
@@ -70,6 +74,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
      await p.getByRole('button',{name:'Заменить фото',exact:true}).waitFor();
    }
    await p.getByLabel('Пожелания').fill(wishes);
+   await p.getByLabel('Понимаю, кто увидит мою анкету').check();
    await p.getByRole('button',{name:/Отправить анкету/}).click();
    await p.getByText(/Анкета принята/).waitFor();
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),375);
@@ -125,6 +130,29 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   admin.setDefaultTimeout(5000);
   await admin.goto(origin+'/#admin='+adminKey);
   await admin.getByText('Миша Зимин',{exact:true}).waitFor();
+  const old=admin.getByRole('listitem').filter({hasText:'Старая анкета'});
+  await old.getByText('Нет согласия на просмотр',{exact:true}).waitFor();
+  assert.equal(await old.getByRole('button',{name:/Открыть анкету/}).count(),0);
+  const oldPage=await session.newPage();
+  oldPage.setDefaultTimeout(5000);
+  await oldPage.goto(origin+'/#me='+existing);
+  await oldPage.getByRole('button',{name:'Разрешить просмотр',exact:true}).click();
+  await oldPage.getByText(/Ты разрешил организатору просматривать анкету/).waitFor();
+  await admin.getByRole('button',{name:'Обновить список',exact:true}).click();
+  await old.getByRole('button',{name:/Открыть анкету/}).waitFor();
+  await admin.getByRole('listitem').filter({hasText:'Варя Снегова'}).getByRole('button',{name:/Открыть анкету/}).click();
+  const application=admin.getByRole('dialog',{name:'Анкета участника'});
+  await application.getByText('Фотография',{exact:true}).waitFor();
+  await application.getByText('Какао',{exact:true}).waitFor();
+  assert.equal(await application.getByRole('link',{name:'@varya_test'}).count(),1);
+  assert.equal(await application.getByRole('img',{name:'Фото участника'}).count(),1);
+  assert.doesNotMatch(await application.innerText(),/личная ссылка|получатель/i);
+  await application.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await db.exec('reset role');
+  await db.query('delete from santa.person where key_hash=santa.hash($1)',[existing]);
+  await admin.getByRole('button',{name:'Обновить список',exact:true}).click();
+  await admin.getByText('Участники · 2',{exact:true}).waitFor();
+
   assert.equal(await admin.locator('#org-open').isVisible(),false);
   assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|varya_test|misha_test/u);
   await admin.getByLabel(/бюджет на подарок/i).fill('700');
