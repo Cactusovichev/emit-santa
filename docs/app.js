@@ -17,6 +17,9 @@ function saveSession(value){
 }
 const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
+  budget_required: 'Сначала зафиксируй бюджет подарка.',
+  budget_locked: 'Бюджет нельзя изменить до сброса игры.',
+  invalid_budget: 'Введи целую сумму от 1 до 100 000 ₽.',
   profile_unavailable: 'Анкета недоступна. Обнови список участников.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
   invalid_telegram: 'Укажи личный @username из настроек Telegram. Не номер телефона и не ссылку на канал.',
@@ -115,8 +118,8 @@ function copy(selector,value){
     }
   });
 }
-function confirm(title,description,label,action,{summary='',warning='',pendingText=''}={}){
-  dialog.innerHTML='<h2 id="dialog-title">'+title+'</h2>'+summary+'<p>'+description+'</p>'+(warning?'<p><strong>'+warning+'</strong></p>':'')+'<div class="row"><button data-cancel class="light" autofocus>Отмена</button><button data-proceed>'+label+'</button></div><p class="status" role="status"></p>';
+function confirm(title,description,label,action,{summary='',warning='',pendingText='',cancelLabel='Отмена'}={}){
+  dialog.innerHTML='<h2 id="dialog-title">'+title+'</h2>'+summary+'<p>'+description+'</p>'+(warning?'<p><strong>'+warning+'</strong></p>':'')+'<div class="row"><button data-cancel class="light" autofocus>'+cancelLabel+'</button><button data-proceed>'+label+'</button></div><p class="status" role="status"></p>';
   const cancel=dialog.querySelector('[data-cancel]');
   let pending=false;
   dialog.oncancel=e=>{if(pending)e.preventDefault();};
@@ -310,30 +313,46 @@ function participantList(state){
     (p.can_view===true&&keyShape.test(p.id||'')?'<button class="light" data-application-id="'+escape(p.id)+'">Открыть анкету →</button>':'<small class="application-private">Нет согласия на просмотр</small>')+
     '</div></li>').join('');
 }
-function organizer(key,invite,state,sessionLogin=false){
+function organizer(key,state,sessionLogin=false){
   organizerEntry.hidden=true;
   const open=state.status==='open', closed=state.status==='closed';
-  const phase=open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
-  card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+detail(state.budget)+
-    '<div class="row">'+(keyShape.test(invite||'')?'<button data-invite>Скопировать приглашение</button>':'')+'<button class="light" data-refresh>Обновить список</button>'+(sessionLogin?'<button class="light" data-signout>Выйти</button>':'')+'</div><hr>'+
-    (open?'<label>Общий бюджет на подарок, ₽ <small>· необязательно, сохраняется при закрытии записи</small><input type="number" min="1" max="100000" step="1" name="budget" placeholder="Без ограничения"></label><hr>':'')+
+  const amount=cash(state.budget), waiting=open&&!amount;
+  const phase=waiting?'Приглашение ещё не готово':open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
+  const invite=keyShape.test(state.invite||'')?state.invite:null;
+  const budgetPanel=waiting?
+    '<section class="note budget-panel"><h3>Установи бюджет подарка</h3><p>Укажи общую для всех сумму. После подтверждения можно будет скопировать приглашение.</p><label>Бюджет на один подарок, ₽<input type="number" inputmode="numeric" min="1" max="100000" step="1" name="budget" placeholder="Например, 700" required></label><p class="link-help">Изменить бюджет можно только после сброса игры.</p><button data-fix-budget disabled>Зафиксировать бюджет →</button></section>':
+    amount?'<section class="note budget-panel"><h3>Бюджет подарка</h3><p><strong class="budget-amount">'+amount+'</strong> <span class="budget-lock">🔒 Зафиксирован</span></p>'+
+      (open&&invite?'<div class="row"><button data-invite>Скопировать приглашение</button></div>':'')+'<p class="link-help">Бюджет действует до сброса игры.</p></section>':'';
+  card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+budgetPanel+
+    '<div class="row"><button class="light" data-refresh>Обновить список</button>'+(sessionLogin?'<button class="light" data-signout>Выйти</button>':'')+'</div><hr>'+
     '<h3>Участники · '+state.names.length+'</h3>'+
     (state.names.length?'<ol class="names">'+participantList(state)+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
-    (open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
+    (waiting?'':open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
   if(keyShape.test(state.round||'')){
-    app.querySelector('article').insertAdjacentHTML('beforeend', '<div class="reset-zone"> <button type="button" class="reset-trigger" id="reset-open" aria-haspopup="dialog" aria-controls="reset-dialog"> Обнулить и перезапустить </button> </div>');
+    app.querySelector('article').insertAdjacentHTML('beforeend', '<div class="reset-zone"> <p class="link-help">Чтобы изменить бюджет, придётся начать игру заново. Анкеты и результаты будут удалены.</p><button type="button" class="reset-trigger" id="reset-open" aria-haspopup="dialog" aria-controls="reset-dialog"> Обнулить и перезапустить </button> </div>');
     button('#reset-open',()=>openReset(key,state));
   }
   app.querySelectorAll('[data-application-id]').forEach(b=>b.onclick=()=>openApplication(key,b.dataset.applicationId));
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
   button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
+  const budgetInput=app.querySelector('[name=budget]'), budgetButton=app.querySelector('[data-fix-budget]');
+  if(budgetInput&&budgetButton){
+    budgetInput.addEventListener('input',()=>{budgetButton.disabled=!budgetInput.validity.valid;});
+    button('[data-fix-budget]',()=>{
+      if(!budgetInput.reportValidity())return;
+      const budget=budgetInput.valueAsNumber;
+      confirm('Зафиксировать бюджет?','Этот бюджет увидят все участники. Изменить его можно будет только после полного сброса игры.','Подтвердить бюджет',
+        async()=>{await rpc('budget',{key,round:state.round,budget});await route();},{
+          summary:'<div class="note budget-confirm"><strong class="budget-amount">'+cash(budget)+'</strong><br>на один подарок</div>',cancelLabel:'Вернуться',
+          pendingText:'Фиксируем бюджет…'
+        });
+    });
+  }
   button('[data-close]',()=>{
-    const input=app.querySelector('[name=budget]');
-    if(!input.reportValidity())return;
     if(state.names.length<2){status(messages.need_two,true);return;}
     confirm('Закрыть запись?','Новые анкеты больше не принимаются. Жеребьёвку запустишь отдельно.','Да, закрыть запись',
-      async()=>{await rpc('close',{key,budget:input.value||null});await route();});
+      async()=>{await rpc('close',{key});await route();});
   });
   button('[data-draw]',()=>confirm('Провести жеребьёвку?',
     'Каждый участник получит одного адресата. Результаты сразу появятся по личным ссылкам.',
@@ -363,7 +382,7 @@ function openReset(key,state){
       await rpc('reset',{key,confirm:field.value,round:state.round,status:state.status,count:state.names.length});
       resetDialog.close();
       await route();
-      status('Игра перезапущена. Запись снова открыта.');
+      status('Игра перезапущена. Установи новый бюджет, чтобы открыть запись.');
     }catch(error){status(message(error),true,resetDialog);}
     finally{pending=false;field.disabled=cancel.disabled=false;confirm.disabled=field.value!=='СБРОСИТЬ';}
   };
@@ -384,7 +403,7 @@ async function route(){
       if(!keyShape.test(token||'')){ saveSession(null); card('<h2>Кабинет организатора</h2><p>Для доступа войди по паролю.</p><button data-login>Войти</button>');button('[data-login]',openLogin);return; }
       try{
         const s=await rpc('admin',{key:token});
-        if(req===requestNumber)organizer(token,organizerSession.invite,s,true);
+        if(req===requestNumber)organizer(token,s,true);
       }catch(error){
         if(error.message==='invalid_key'&&req===requestNumber){saveSession(null);await route();return;}
         throw error;
@@ -394,7 +413,7 @@ async function route(){
     if(p.has('admin')){
       const key=p.get('admin');if(!keyShape.test(key))throw new Error('invalid_key');
       const s=await rpc('admin',{key});
-      if(req===requestNumber)organizer(key,p.get('invite'),s);
+      if(req===requestNumber)organizer(key,s);
       return;
     }
     if(p.has('me')){
@@ -427,7 +446,10 @@ async function route(){
       if(p.get('me')&&p.get('me')===rememberedKey)rememberPersonal(null);
       card('<h2>Неверная ссылка</h2><p>'+messages.invalid_key+'</p>');
     }
-    else{
+    else if(error.message==='budget_required'&&p.has('join')){
+      card('<h2>Приглашение ещё не готово</h2><p>Организатор ещё не подтвердил бюджет. Загляни позже.</p><button data-retry>Проверить ещё раз</button>');
+      button('[data-retry]',route);
+    }else{
       card('<h2>Не удалось открыть страницу</h2><button data-retry>Повторить</button>');
       status(message(error),true);
       button('[data-retry]',route);
@@ -463,7 +485,7 @@ gate.addEventListener('org-request',async()=>{
       return;
     }
     if(!keyShape.test(reply.token||'')){gate.setState('error');return;}
-    saveSession({token:reply.token,invite:reply.invite});
+    saveSession({token:reply.token});
     gate.close();
     history.replaceState(null,'','#organizer');
     await route();

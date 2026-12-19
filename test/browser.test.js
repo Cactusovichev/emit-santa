@@ -15,7 +15,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent|budget)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -41,6 +41,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/organizer-profiles.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
+  await db.exec(await readFile(new URL('../backend/fixed-budget.sql',import.meta.url),'utf8'));
   const existing=randomUUID();
   await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
 
@@ -105,6 +106,20 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   assert.equal(new URL(publicPage.url()).hash,'#organizer');
   assert.equal(await publicPage.locator('#org-open').isVisible(),false);
+  await publicPage.getByRole('heading',{name:'Установи бюджет подарка'}).waitFor();
+  assert.equal(await publicPage.getByRole('button',{name:'Скопировать приглашение'}).count(),0);
+  assert.equal(await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).isEnabled(),false);
+  const oldInv=await session.newPage();
+  oldInv.setDefaultTimeout(5000);
+  await oldInv.goto(origin+'/#join='+invite);
+  await oldInv.getByRole('heading',{name:'Приглашение ещё не готово'}).waitFor();
+  await publicPage.getByLabel('Бюджет на один подарок, ₽').fill('700');
+  await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).click();
+  const budgetDialog=publicPage.getByRole('dialog',{name:'Зафиксировать бюджет?'});
+  await budgetDialog.getByText('700 ₽',{exact:true}).waitFor();
+  await budgetDialog.getByRole('button',{name:'Подтвердить бюджет'}).click();
+  await publicPage.getByRole('button',{name:'Скопировать приглашение'}).waitFor();
+  assert.equal(await publicPage.getByLabel('Бюджет на один подарок, ₽').count(),0);
   await publicPage.reload();
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   await publicPage.getByRole('button',{name:'Выйти',exact:true}).click();
@@ -155,7 +170,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
 
   assert.equal(await admin.locator('#org-open').isVisible(),false);
   assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|varya_test|misha_test/u);
-  await admin.getByLabel(/бюджет на подарок/i).fill('700');
+  assert.equal(await admin.getByLabel('Бюджет на один подарок, ₽').count(),0);
   await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
   await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
   await a.reload();
@@ -199,7 +214,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await reset.locator('#reset-word').fill('СБРОСИТЬ');
   await confirm.click();
   await admin.getByText('Участники · 0',{exact:true}).waitFor();
-  await admin.getByText('Запись открыта',{exact:true}).waitFor();
+  await admin.getByRole('heading',{name:'Установи бюджет подарка'}).waitFor();
   await a.reload();
   await a.getByRole('heading',{name:'Неверная ссылка'}).waitFor();
   await a.goto(origin+'/');
@@ -208,7 +223,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await anyDevice.getByRole('heading',{name:/Тайный Дед Мороз ЭМИТ/}).waitFor();
   assert.equal(await anyDevice.locator('#my-game-entry').isVisible(),false);
   await publicPage.goto(origin+'/#join='+invite);
-  await publicPage.getByRole('link',{name:/Участвовать/}).waitFor();
+  await publicPage.getByRole('heading',{name:'Неверная ссылка'}).waitFor();
  
  } finally {server.close();await session.close();await db.close()}
 });

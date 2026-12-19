@@ -186,3 +186,12 @@
 #application-dialog header button{margin:0;padding:5px 13px;font-size:22px;flex:none}
 #application-dialog .recipient-photo{width:80px;height:80px}
 @media(max-width:600px){.application-row{flex-direction:column;align-items:flex-start;justify-content:start}#application-dialog .recipient-person{align-items:flex-start;text-align:left}}
+
+.budget-panel h3{margin:0 0 7px}
+.budget-panel p{margin-bottom:10px}
+.budget-amount{font:bold 30px Georgia,serif;color:#a81023}
+.budget-lock{font-size:14px;color:#831023;background:#ffe0dc;border-radius:20px;padding:4px 8px;white-space:nowrap;display:inline-block}
+.budget-panel .row{margin-bottom:10px}
+.budget-panel button{min-height:44px}
+.budget-confirm{text-align:center}
+@media(max-width:600px){.budget-panel button{width:100%}}
