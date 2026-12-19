@@ -43,6 +43,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await db.exec(await readFile(new URL('../backend/fixed-budget.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/budget-range.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/budget-ceiling.sql',import.meta.url),'utf8'));
   const existing=randomUUID();
   await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
 
@@ -51,9 +52,9 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const join=async(name,wishes,photo=false)=>{
    const p=await session.newPage({viewport:{width:375,height:812}});
    p.setDefaultTimeout(5000);await p.goto(origin+'/#join='+invite);
-   await p.getByText(/500–700 ₽/).waitFor();
+   await p.getByText(/до 700 ₽/).waitFor();
    await p.getByRole('link',{name:/Участвовать/}).click();
-   await p.getByText(/500–700 ₽/).waitFor();
+   await p.getByText(/до 700 ₽/).waitFor();
    assert.equal(await p.title(),'Тайный Дед Мороз ЭМИТ');
    await p.getByLabel('Имя и фамилия',{exact:true}).waitFor();
    await p.getByLabel('Имя и фамилия',{exact:true}).fill(name);
@@ -116,20 +117,18 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   oldInv.setDefaultTimeout(5000);
   await oldInv.goto(origin+'/#join='+invite);
   await oldInv.getByRole('heading',{name:'Приглашение ещё не готово'}).waitFor();
-  const minBudget=publicPage.getByLabel('Минимум, ₽');
-  const maxBudget=publicPage.getByLabel('Максимум, ₽');
-  await minBudget.waitFor();
-  await minBudget.fill('500');
+  assert.equal(await publicPage.getByLabel('Минимум, ₽').count(),0);
+  const ceiling=publicPage.getByLabel('Максимальная стоимость подарка, ₽');
+  await ceiling.waitFor();
+  await ceiling.fill('0');
   assert.equal(await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).isEnabled(),false);
-  await maxBudget.fill('450');
-  assert.equal(await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).isEnabled(),false);
-  await maxBudget.fill('700');
+  await ceiling.fill('700');
   await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).click();
   const budgetDialog=publicPage.getByRole('dialog',{name:'Зафиксировать бюджет?'});
-  await budgetDialog.getByText('500–700 ₽',{exact:true}).waitFor();
+  await budgetDialog.getByText('до 700 ₽',{exact:true}).waitFor();
   await budgetDialog.getByRole('button',{name:'Подтвердить бюджет'}).click();
   await publicPage.getByRole('button',{name:'Скопировать приглашение'}).waitFor();
-  assert.equal(await publicPage.getByLabel('Минимум, ₽').count(),0);
+  assert.equal(await publicPage.getByLabel('Максимальная стоимость подарка, ₽').count(),0);
   await publicPage.reload();
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   await publicPage.getByRole('button',{name:'Выйти',exact:true}).click();
@@ -189,13 +188,13 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const drawDialog=admin.getByRole('dialog',{name:'Провести жеребьёвку?'});
   const summary=await drawDialog.innerText();
   assert.match(summary,/Участники\s+2/u);
-  assert.match(summary,/Бюджет на подарок\s+500–700\s*₽/u);
+  assert.match(summary,/Бюджет на подарок\s+до 700\s*₽/u);
   assert.match(summary,/Изменить пары будет нельзя/u);
   await drawDialog.getByRole('button',{name:'Провести жеребьёвку'}).click();
   await admin.getByText(/Жеребьёвка прошла/).waitFor();
   await a.reload();
   await a.getByText('Твой получатель определён',{exact:true}).waitFor();
-  await a.getByText(/500–700 ₽/).waitFor();
+  await a.getByText(/до 700 ₽/).waitFor();
   await a.getByText('Варя Снегова',{exact:true}).waitFor();
   await a.getByText('Какао',{exact:true}).waitFor();
   await b.reload();
