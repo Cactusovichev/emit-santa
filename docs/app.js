@@ -1,15 +1,6 @@
 import {config} from './config.js?v=20261219-db1';
 
 const panel=document.querySelector('#panel');
-const themes=['post','forest','frost'];
-function theme(name){
- document.documentElement.dataset.theme=name;
- for(const b of document.querySelectorAll('.themes button')) b.setAttribute('aria-pressed',String(b.dataset.theme===name));
- try{localStorage.setItem('emit-theme',name)}catch{}
-}
-try{const saved=localStorage.getItem('emit-theme');if(themes.includes(saved))theme(saved)}catch{}
-for(const b of document.querySelectorAll('.themes button')) b.onclick=()=>theme(b.dataset.theme);
-
 const messages={
  invalid_key:'Эта ссылка недействительна. Проверь, что она скопирована целиком.',
  invalid_form:'Проверь поля анкеты или сумму бюджета.',
@@ -98,7 +89,7 @@ async function me(key){
   view('03 / ТВОЙ КОНВЕРТ','Тебе выпал участник',`
    <div class="ticket"><strong data-name></strong><span data-wishes></span></div>
    <div class="ticket" data-avoid-box hidden><strong>Что не дарить</strong><span data-avoid></span></div>
-   <p class="budget"></p><p>Подготовь подарок и принеси его 25 декабря на «Актив». Не раскрывай своего подопечного заранее.</p>
+   <p class="budget"></p><p>Подготовь подарок и принеси его 25 декабря. Место встречи уточнит организатор. Не раскрывай своего подопечного заранее.</p>
    <div class="row"><button class="action secondary" data-copy>Скопировать личную ссылку</button></div>`);
   el('[data-name]').textContent=state.recipient.name;
   el('[data-wishes]').textContent=state.recipient.wishes;

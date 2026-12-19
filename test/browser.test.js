@@ -60,8 +60,11 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await a.getByText('Какао',{exact:true}).waitFor();
   await b.reload();
   await b.getByText('Книга',{exact:true}).waitFor();
-  await a.getByRole('button',{name:'Еловый лес'}).click();
-  if(process.env.PREVIEW_FILE)await a.screenshot({path:process.env.PREVIEW_FILE,fullPage:true});
-  assert.equal(await a.locator('html').getAttribute('data-theme'),'forest');
+  for (const page of [a,b,admin]) {
+   assert.equal(await page.locator('.themes, [data-theme]').count(),0);
+   assert.doesNotMatch(await page.locator('body').innerText(),/актив/iu);
+   assert.equal(await page.locator('.poster').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(187, 36, 28)');
+  }
+  assert.match(await a.locator('#panel').innerText(),/25 декабря/);
  } finally {server.close();await session.close();await db.close()}
 });
