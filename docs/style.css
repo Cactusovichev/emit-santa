@@ -20,3 +20,119 @@
 #org-login #org-submit{background:#bc1026;color:#fff;width:100%;min-height:50px}
 #org-login #org-submit:disabled{background:#805557;cursor:default}
 @media(max-width:480px){#org-open{width:100%}}
+
+.reset-zone {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid #ebd8cf;
+}
+
+.reset-trigger,
+#reset-dialog button {
+  min-height: 48px;
+  margin: 0;
+  padding: 12px 20px;
+  border-radius: 28px;
+  font: bold 16px Arial, sans-serif;
+  cursor: pointer;
+}
+
+.reset-trigger {
+  color: #a81023;
+  background: transparent;
+  border: 1px solid #ce8e8e;
+}
+
+.reset-trigger:hover { background: #ffeadc; }
+
+#reset-dialog {
+  box-sizing: border-box;
+  width: min(480px, 92vw);
+  max-height: 92dvh;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(20px, 5vw, 34px);
+  background: #fffaf0;
+  color: #401a1b;
+  border: 0;
+  border-top: 7px solid #c51329;
+  border-radius: 24px;
+  font: 16px/1.45 Arial, sans-serif;
+}
+
+#reset-dialog::backdrop { background: #35000ba8; }
+
+#reset-title {
+  margin: 0 0 18px;
+  color: #a81023;
+  font: bold clamp(28px, 7vw, 38px)/1.08 Georgia, serif;
+  letter-spacing: -.035em;
+}
+
+#reset-dialog p { margin: 12px 0; }
+#reset-dialog ul { margin: 10px 0; padding-left: 22px; }
+#reset-dialog li { margin: 7px 0; }
+
+.reset-warning {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ffe4df;
+  color: #991526;
+  font-weight: bold;
+}
+
+#reset-dialog label {
+  display: block;
+  margin-top: 22px;
+}
+
+#reset-word {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px;
+  margin: 8px 0 20px;
+  border: 1px solid #caa99e;
+  border-radius: 14px;
+  background: white;
+  font: 17px Arial, sans-serif;
+}
+
+#reset-word:focus {
+  outline: 2px solid #a81023;
+  outline-offset: 2px;
+}
+
+.reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+#reset-dialog .reset-cancel {
+  background: #ffeadc;
+  color: #8e1723;
+  border: 0;
+}
+
+#reset-confirm {
+  flex: 1;
+  background: #bc1026;
+  color: white;
+  border: 0;
+}
+
+#reset-confirm:disabled {
+  background: #e8d7d2;
+  color: #765c58;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .reset-trigger,
+  .reset-actions form,
+  #reset-dialog button {
+    width: 100%;
+  }
+
+  .reset-actions { flex-direction: column; }
+}

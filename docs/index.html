@@ -6,9 +6,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ihqpajcaxexwppnnvsqi.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Тайный Дед Мороз ЭМИТ</title>
 <link rel="icon" href="./gift-mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=org1">
-<script defer src="./login.js?v=org1"></script>
-<script type="module" src="./app.js?v=org1"></script>
+<link rel="stylesheet" href="./style.css?v=reset1">
+<script defer src="./login.js?v=reset1"></script>
+<script type="module" src="./app.js?v=reset1"></script>
 </head><body>
 <header><a class=logo href="./"><svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M5 19v17h30V19M2 12h36v8H2zM20 36V12C2 14 7 -6 20 12C33 -6 38 14 20 12"/></svg>ЭМИТ</a></header>
 <main id="app"><article class="card" aria-live="polite"><p>Загружаем новогоднюю открытку…</p></article></main>
@@ -45,4 +45,36 @@
 </g>
 <g transform="rotate(-20 115 320)"><rect x="58" y="315" width="107" height="240" rx="52" fill="#970d23"/><path fill="#ff6a60" d="M62 329V239a47 47 0 0 1 94 0v34q45 -39 39 5l-41 64Z"/><path d="M107 221v70m-30 -52 60 34m0 -34-60 34" stroke="#fff1d2" stroke-width="6"/><rect x="43" y="317" width="130" height="53" rx="26" fill="#fff5db"/></g>
 <g transform="translate(359 398) rotate(-12)" stroke="#ffce76" stroke-width="13"><path d="M90 0C-17 -65 75 -92 90 0C126 -106 202 -48 90 0" fill="none"/><rect width="180" height="170" fill="#f45346" stroke="none"/><path d="M90 0V170M0 38H180"/></g></svg></template>
+<dialog id="reset-dialog" aria-labelledby="reset-title"
+        aria-describedby="reset-description">
+  <h2 id="reset-title">Начать игру заново?</h2>
+
+  <div id="reset-description">
+    <p>После сброса:</p>
+    <ul>
+      <li>Все анкеты, результаты жеребьёвки и бюджет будут удалены.</li>
+      <li>Старые личные ссылки перестанут работать.</li>
+      <li>Запись откроется заново.</li>
+    </ul>
+    <p>Общее приглашение и доступ организатора сохранятся.</p>
+    <p class="reset-warning">Отменить сброс будет нельзя.</p>
+  </div>
+
+  <label for="reset-word">
+    Для подтверждения введи <strong>СБРОСИТЬ</strong>
+  </label>
+  <input id="reset-word" type="text" autocomplete="off"
+         spellcheck="false" placeholder="СБРОСИТЬ">
+
+  <div class="reset-actions">
+    
+      <button type="button" class="reset-cancel" autofocus>Отмена</button>
+    
+    <button type="button" id="reset-confirm" disabled>
+      Обнулить и перезапустить
+    </button>
+  </div>
+  <p class="status" role="status"></p>
+</dialog>
+
 </body></html>

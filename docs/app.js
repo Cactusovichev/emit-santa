@@ -4,6 +4,7 @@ const app = document.querySelector('#app');
 const dialog = document.querySelector('#box');
 const art = document.querySelector('#art').innerHTML;
 const gate = document.querySelector('#org-login');
+const resetDialog = document.querySelector('#reset-dialog');
 const sessionKey = 'emit.organizer.session.v1';
 let organizerSession = null;
 try { organizerSession = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
@@ -18,6 +19,8 @@ const messages = {
   need_two: 'Для жеребьёвки нужны хотя бы два человека.',
   close_first: 'Сначала закрой запись.',
   capacity: 'Запись заполнена.',
+  round_changed: 'Список или статус игры изменился. Закрой окно, обнови список и проверь ещё раз.',
+  invalid_confirmation: 'Для подтверждения введи СБРОСИТЬ.',
   offline: 'Не удалось связаться с сайтом. Попробуй ещё раз.'
 };
 const message = error => messages[error?.message] ?? messages.offline;
@@ -144,6 +147,10 @@ function organizer(key,invite,state,sessionLogin=false){
     '<h3>Участники · '+state.names.length+'</h3>'+
     (state.names.length?'<ol class="names">'+state.names.map(n=>'<li>'+escape(n)+'</li>').join('')+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
     (open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
+  if(keyShape.test(state.round||'')){
+    app.querySelector('article').insertAdjacentHTML('beforeend', '<div class="reset-zone"> <button type="button" class="reset-trigger" id="reset-open" aria-haspopup="dialog" aria-controls="reset-dialog"> Обнулить и перезапустить </button> </div>');
+    button('#reset-open',()=>openReset(key,state));
+  }
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
   button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
@@ -156,6 +163,30 @@ function organizer(key,invite,state,sessionLogin=false){
   });
   button('[data-draw]',()=>confirm('Провести жеребьёвку?','Каждый получит одного адресата. Результаты сразу появятся по личным ссылкам. Изменить пары будет нельзя.','Да, распределить подарки',
     async()=>{await rpc('draw',{key});await route();}));
+}
+function openReset(key,state){
+  const field=resetDialog.querySelector('#reset-word');
+  const confirm=resetDialog.querySelector('#reset-confirm');
+  const cancel=resetDialog.querySelector('.reset-cancel');
+  let pending=false;
+  field.value=''; field.disabled=false; confirm.disabled=true; cancel.disabled=false;
+  status('',false,resetDialog);
+  field.oninput=()=>{confirm.disabled=pending||field.value!=='СБРОСИТЬ';};
+  cancel.onclick=()=>{if(!pending)resetDialog.close();};
+  resetDialog.oncancel=e=>{if(pending)e.preventDefault();};
+  confirm.onclick=async()=>{
+    if(pending||field.value!=='СБРОСИТЬ')return;
+    pending=true; field.disabled=confirm.disabled=cancel.disabled=true;
+    status('Перезапускаем игру…',false,resetDialog);
+    try{
+      await rpc('reset',{key,confirm:field.value,round:state.round,status:state.status,count:state.names.length});
+      resetDialog.close();
+      await route();
+      status('Игра перезапущена. Запись снова открыта.');
+    }catch(error){status(message(error),true,resetDialog);}
+    finally{pending=false;field.disabled=cancel.disabled=false;confirm.disabled=field.value!=='СБРОСИТЬ';}
+  };
+  resetDialog.showModal();
 }
 async function route(){
   const req=++requestNumber;

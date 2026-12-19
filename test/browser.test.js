@@ -15,7 +15,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -34,6 +34,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec('create role anon; create role authenticated;');
   await db.exec(await readFile(new URL('../backend/schema.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/organizer-password.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/reset-round.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -102,5 +103,22 @@ test('phone browser: complete separate participant and organizer flow', {timeout
    assert.equal(await page.locator('article.card').count(),1);
   }
   assert.match(await a.locator('#app').innerText(),/25 декабря/);
+  const reset=admin.getByRole('dialog',{name:'Начать игру заново?'});
+  const restart=admin.locator('#reset-open');
+  await restart.click();
+  const confirm=reset.locator('#reset-confirm');
+  assert.equal(await confirm.isEnabled(),false);
+  await reset.getByRole('button',{name:'Отмена'}).click();
+  await admin.getByText(/Жеребьёвка прошла/).waitFor();
+  await restart.click();
+  await reset.locator('#reset-word').fill('СБРОСИТЬ');
+  await confirm.click();
+  await admin.getByText('Участники · 0',{exact:true}).waitFor();
+  await admin.getByText('Запись открыта',{exact:true}).waitFor();
+  await a.reload();
+  await a.getByRole('heading',{name:'Неверная ссылка'}).waitFor();
+  await publicPage.goto(origin+'/#join='+invite);
+  await publicPage.getByRole('link',{name:/Участвовать/}).waitFor();
+ 
  } finally {server.close();await session.close();await db.close()}
 });
