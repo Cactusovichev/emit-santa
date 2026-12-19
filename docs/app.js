@@ -19,7 +19,8 @@ const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
   budget_required: 'Сначала зафиксируй бюджет подарка.',
   budget_locked: 'Бюджет нельзя изменить до сброса игры.',
-  invalid_budget: 'Введи целую сумму от 1 до 100 000 ₽.',
+  invalid_budget: 'Введи целые суммы от 1 до 100 000 ₽.',
+  invalid_budget_range: 'Максимальная сумма не может быть меньше минимальной.',
   profile_unavailable: 'Анкета недоступна. Обнови список участников.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
   invalid_telegram: 'Укажи личный @username из настроек Telegram. Не номер телефона и не ссылку на канал.',
@@ -133,19 +134,20 @@ function confirm(title,description,label,action,{summary='',warning='',pendingTe
     finally{pending=false;cancel.disabled=false;b.textContent=label;}
   },dialog);
 }
-const cash = v => Number.isInteger(v)?new Intl.NumberFormat('ru-RU').format(v)+' ₽':'';
-const detail = budget=>'<div class="note">Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'. Место уточнит организатор.</div>';
+const fmt=new Intl.NumberFormat('ru-RU');
+const cash=(max,min)=>!Number.isInteger(max)?'':(Number.isInteger(min)&&min<max?fmt.format(min)+'–':'')+fmt.format(max)+' ₽';
+const detail=(budget,min)=>'<div class="note">Обмен 25 декабря'+(cash(budget,min)?' · Бюджет подарка '+cash(budget,min):'')+'. Место уточнит организатор.</div>';
 function card(html){
   app.innerHTML='<article class="card">'+html+'<p class="status" role="status"></p></article>';
   app.removeAttribute('aria-busy');
 }
-function invitation(invite,budget,personalKey){
+function invitation(invite,budget,personalKey,min){
   const steps=[
     ['Заполни анкету','Подскажи, что тебе подарить, и сохрани личную ссылку.'],
     ['Узнай, кому даришь','После жеребьёвки проверь результат по личной ссылке: там появятся получатель и его пожелания.'],
     ['Встретимся 25 декабря','Подготовь подарок. Место встречи уточнит организатор.']
   ];
-  app.innerHTML='<div class="hero"><span class="tag">✳　Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'</span><h1>Тайный<br>Дед Мороз<br>ЭМИТ</h1><p>Закрытый обмен подарками для ребят ЭМИТа. Подари сюрприз кому-то из своих и получи свой!</p>'+
+  app.innerHTML='<div class="hero"><span class="tag">✳　Обмен 25 декабря'+(cash(budget,min)?' · Бюджет подарка '+cash(budget,min):'')+'</span><h1>Тайный<br>Дед Мороз<br>ЭМИТ</h1><p>Закрытый обмен подарками для ребят ЭМИТа. Подари сюрприз кому-то из своих и получи свой!</p>'+
     (personalKey?'<a class="btn" href="'+escape(url({me:personalKey}))+'">Открыть мою игру →</a>':
       invite?'<a class="btn" href="'+escape(url({join:invite,form:'1'}))+'">Участвовать　→</a>':
       '<p class="invite-help"><strong><span aria-hidden="true">✉</span> Участие по приглашению</strong>Открой ссылку, которую тебе прислал организатор.</p>')+
@@ -193,7 +195,7 @@ function form(invite,info){
     </div><p class="photo-message" role="status"></p>
     <p class="note profile-private"><span aria-hidden="true">🔒</span> Твою анкету увидят организатор игры и тот, кто будет дарить тебе подарок. Даритель получит доступ только после жеребьёвки.</p>
     <div class="profile-consent-check"><label><input type="checkbox" name="organizer_access" required>Понимаю, кто увидит мою анкету</label></div>
-    <button class="profile-submit" type="submit">Отправить анкету →</button></form>`+detail(info.budget));
+    <button class="profile-submit" type="submit">Отправить анкету →</button></form>`+detail(info.budget,info.budget_min));
   const f=app.querySelector('form'), b=f.querySelector('[type=submit]');
   const file=f.querySelector('#profile-photo'), preview=f.querySelector('.photo-preview');
   const placeholder=f.querySelector('.photo-placeholder'), select=f.querySelector('[data-photo-select]');
@@ -275,7 +277,7 @@ function consentButton(key){
 function personal(key,state){
   const r=state.recipient;
   if(r){
-    card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2>'+profileContents(r)+detail(state.budget)+consentBlock(state));
+    card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2>'+profileContents(r)+detail(state.budget,state.budget_min)+consentBlock(state));
     showPortrait(app,r);
     consentButton(key);
     return;
@@ -284,7 +286,7 @@ function personal(key,state){
   card('<h2>Ты в игре!</h2><p>Анкета принята. Сохрани личную ссылку, чтобы узнать, кому дарить подарок.</p><div class="save-link"><label>Твоя личная ссылка<input class="personal-link" aria-label="Личная ссылка" readonly></label><button data-copy>Скопировать личную ссылку</button></div><p class="link-help">Добавь ссылку в закладки или сохрани в Избранном. Никому её не пересылай.</p><div class="note player-progress"><strong>'+
     (closed?'Запись закрыта, ждём жеребьёвку':'Идёт запись')+'</strong><p>'+
     (closed?'Организатор готовится провести жеребьёвку.':'Ждём остальных участников.')+
-    '</p><p>Уведомлений пока нет. Заглядывай сюда, чтобы проверить результат.</p><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget)+consentBlock(state));
+    '</p><p>Уведомлений пока нет. Заглядывай сюда, чтобы проверить результат.</p><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget,state.budget_min)+consentBlock(state));
   app.querySelector('.personal-link').value=url({me:key});
   copy('[data-copy]',url({me:key}));
   button('[data-refresh]',route);
@@ -316,11 +318,11 @@ function participantList(state){
 function organizer(key,state,sessionLogin=false){
   organizerEntry.hidden=true;
   const open=state.status==='open', closed=state.status==='closed';
-  const amount=cash(state.budget), waiting=open&&!amount;
+  const amount=cash(state.budget,state.budget_min), waiting=open&&!amount;
   const phase=waiting?'Приглашение ещё не готово':open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
   const invite=keyShape.test(state.invite||'')?state.invite:null;
   const budgetPanel=waiting?
-    '<section class="note budget-panel"><h3>Установи бюджет подарка</h3><p>Укажи общую для всех сумму. После подтверждения можно будет скопировать приглашение.</p><label>Бюджет на один подарок, ₽<input type="number" inputmode="numeric" min="1" max="100000" step="1" name="budget" placeholder="Например, 700" required></label><p class="link-help">Изменить бюджет можно только после сброса игры.</p><button data-fix-budget disabled>Зафиксировать бюджет →</button></section>':
+    '<section class="note budget-panel"><h3>Установи бюджет подарка</h3><p>Укажи, сколько можно потратить на один подарок. После подтверждения можно будет скопировать приглашение.</p><div class="budget-fields"><label>Минимум, ₽<input type="number" inputmode="numeric" min="1" max="100000" step="1" name="budget_min" placeholder="От" aria-describedby="range-help" required></label><label>Максимум, ₽<input type="number" inputmode="numeric" min="1" max="100000" step="1" name="budget_max" placeholder="До" aria-describedby="range-help" required></label></div><p class="link-help" id="range-help">Максимальная сумма не может быть меньше минимальной.</p><p class="link-help">Изменить бюджет можно только после сброса игры.</p><button data-fix-budget disabled>Зафиксировать бюджет →</button></section>':
     amount?'<section class="note budget-panel"><h3>Бюджет подарка</h3><p><strong class="budget-amount">'+amount+'</strong> <span class="budget-lock">🔒 Зафиксирован</span></p>'+
       (open&&invite?'<div class="row"><button data-invite>Скопировать приглашение</button></div>':'')+'<p class="link-help">Бюджет действует до сброса игры.</p></section>':'';
   card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+budgetPanel+
@@ -336,15 +338,16 @@ function organizer(key,state,sessionLogin=false){
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
   button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
-  const budgetInput=app.querySelector('[name=budget]'), budgetButton=app.querySelector('[data-fix-budget]');
-  if(budgetInput&&budgetButton){
-    budgetInput.addEventListener('input',()=>{budgetButton.disabled=!budgetInput.validity.valid;});
+  const minInput=app.querySelector('[name=budget_min]'), maxInput=app.querySelector('[name=budget_max]'), budgetButton=app.querySelector('[data-fix-budget]');
+  if(minInput&&maxInput&&budgetButton){
+    const valid=()=>minInput.validity.valid&&maxInput.validity.valid&&minInput.valueAsNumber<=maxInput.valueAsNumber;
+    for(const input of [minInput,maxInput])input.addEventListener('input',()=>{budgetButton.disabled=!valid();});
     button('[data-fix-budget]',()=>{
-      if(!budgetInput.reportValidity())return;
-      const budget=budgetInput.valueAsNumber;
-      confirm('Зафиксировать бюджет?','Этот бюджет увидят все участники. Изменить его можно будет только после полного сброса игры.','Подтвердить бюджет',
-        async()=>{await rpc('budget',{key,round:state.round,budget});await route();},{
-          summary:'<div class="note budget-confirm"><strong class="budget-amount">'+cash(budget)+'</strong><br>на один подарок</div>',cancelLabel:'Вернуться',
+      if(!valid())return;
+      const budget_min=minInput.valueAsNumber,budget_max=maxInput.valueAsNumber;
+      confirm('Зафиксировать бюджет?','Этот диапазон увидят все участники. Изменить его можно только после сброса игры.','Подтвердить бюджет',
+        async()=>{await rpc('budget',{key,round:state.round,budget_min,budget_max});await route();},{
+          summary:'<div class="note budget-confirm"><strong class="budget-amount">'+cash(budget_max,budget_min)+'</strong><br>на один подарок</div>',cancelLabel:'Вернуться',
           pendingText:'Фиксируем бюджет…'
         });
     });
@@ -358,7 +361,7 @@ function organizer(key,state,sessionLogin=false){
     'Каждый участник получит одного адресата. Результаты сразу появятся по личным ссылкам.',
     'Провести жеребьёвку',async()=>{await rpc('draw',{key});await route();},{
       summary:'<dl class="draw-summary"><div><dt>Участники</dt><dd>'+state.names.length+
-        '</dd></div><div><dt>Бюджет на подарок</dt><dd>'+(cash(state.budget)||'Не задан')+
+        '</dd></div><div><dt>Бюджет на подарок</dt><dd>'+(cash(state.budget,state.budget_min)||'Не задан')+
         '</dd></div><div><dt>Обмен</dt><dd>25 декабря</dd></div></dl>',
       warning:'Изменить пары будет нельзя.',
       pendingText:'Распределяем подарки…'
@@ -430,9 +433,9 @@ async function route(){
       const [s,personalKey]=await Promise.all([rpc('info',{invite}),recoverPersonal()]);
       if(req!==requestNumber)return;
       offerMyGame(personalKey);
-      if(s.status!=='open')card('<h2>Запись закрыта</h2><p>Если ты уже в игре, открой свою личную ссылку.</p>'+detail(s.budget));
+      if(s.status!=='open')card('<h2>Запись закрыта</h2><p>Если ты уже в игре, открой свою личную ссылку.</p>'+detail(s.budget,s.budget_min));
       else if(p.get('form')==='1'&&!personalKey)form(invite,s);
-      else invitation(invite,s.budget,personalKey);
+      else invitation(invite,s.budget,personalKey,s.budget_min);
       return;
     }
     if(location.hash)throw new Error('invalid_key');
