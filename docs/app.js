@@ -3,6 +3,14 @@ import {config} from './config.js?v=20261219-db1';
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#box');
 const art = document.querySelector('#art').innerHTML;
+const gate = document.querySelector('#org-login');
+const sessionKey = 'emit.organizer.session.v1';
+let organizerSession = null;
+try { organizerSession = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
+function saveSession(value){
+  organizerSession=value;
+  try { if(value) sessionStorage.setItem(sessionKey,JSON.stringify(value)); else sessionStorage.removeItem(sessionKey); } catch {}
+}
 const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
   invalid_form: 'Проверь поля анкеты или сумму бюджета.',
@@ -127,17 +135,18 @@ function personal(key,state){
   copy('[data-copy]',url({me:key}));
   button('[data-refresh]',route);
 }
-function organizer(key,invite,state){
+function organizer(key,invite,state,sessionLogin=false){
   const open=state.status==='open', closed=state.status==='closed';
   const phase=open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
   card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+detail(state.budget)+
-    '<div class="row">'+(keyShape.test(invite||'')?'<button data-invite>Скопировать приглашение</button>':'')+'<button class="light" data-refresh>Обновить список</button></div><hr>'+
+    '<div class="row">'+(keyShape.test(invite||'')?'<button data-invite>Скопировать приглашение</button>':'')+'<button class="light" data-refresh>Обновить список</button>'+(sessionLogin?'<button class="light" data-signout>Выйти</button>':'')+'</div><hr>'+
     (open?'<label>Общий бюджет на подарок, ₽ <small>· необязательно, сохраняется при закрытии записи</small><input type="number" min="1" max="100000" step="1" name="budget" placeholder="Без ограничения"></label><hr>':'')+
     '<h3>Участники · '+state.names.length+'</h3>'+
     (state.names.length?'<ol class="names">'+state.names.map(n=>'<li>'+escape(n)+'</li>').join('')+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
     (open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
+  button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
   button('[data-close]',()=>{
     const input=app.querySelector('[name=budget]');
     if(!input.reportValidity())return;
@@ -152,8 +161,21 @@ async function route(){
   const req=++requestNumber;
   const p=new URLSearchParams(location.hash.slice(1));
   if(dialog.open)dialog.close();
+  if(gate.open)gate.close();
   app.setAttribute('aria-busy','true');
   try {
+    if(location.hash==='#organizer'){
+      const token=organizerSession?.token;
+      if(!keyShape.test(token||'')){ saveSession(null); card('<h2>Кабинет организатора</h2><p>Для доступа войди по паролю.</p><button data-login>Войти</button>');button('[data-login]',openLogin);return; }
+      try{
+        const s=await rpc('admin',{key:token});
+        if(req===requestNumber)organizer(token,organizerSession.invite,s,true);
+      }catch(error){
+        if(error.message==='invalid_key'&&req===requestNumber){saveSession(null);await route();return;}
+        throw error;
+      }
+      return;
+    }
     if(p.has('admin')){
       const key=p.get('admin');if(!keyShape.test(key))throw new Error('invalid_key');
       const s=await rpc('admin',{key});
@@ -187,5 +209,40 @@ async function route(){
     }
   }
 }
+let loginAttempt=0;
+function openLogin(){
+  if(gate.open)return;
+  loginAttempt++;
+  gate.setState('idle');
+  gate.showModal();
+}
+gate.addEventListener('close',()=>{loginAttempt++;});
+gate.addEventListener('org-open-request',()=>{
+  if(organizerSession?.token){ history.replaceState(null,'','#organizer'); route(); }
+  else openLogin();
+});
+gate.addEventListener('org-request',async()=>{
+  const attempt=++loginAttempt, field=gate.querySelector('#org-pass');
+  gate.setState('pending');
+  try{
+    const reply=await rpc('login',{password:field.value});
+    if(!gate.open||attempt!==loginAttempt){
+      if(reply.token) await rpc('logout',{key:reply.token}).catch(()=>{});
+      return;
+    }
+    field.value='';
+    if(reply.error==='bad_password'){gate.setState('invalid');field.focus();return;}
+    if(reply.error==='rate_limited'){
+      gate.setState('limited','10 минут');
+      window.setTimeout(()=>{if(gate.open&&attempt===loginAttempt)gate.setState('idle');},600000);
+      return;
+    }
+    if(!keyShape.test(reply.token||'')){gate.setState('error');return;}
+    saveSession({token:reply.token,invite:reply.invite});
+    gate.close();
+    history.replaceState(null,'','#organizer');
+    await route();
+  }catch{if(gate.open&&attempt===loginAttempt){field.value='';gate.setState('error');}}
+});
 window.addEventListener('hashchange',()=>{window.scrollTo(0,0);route();});
 route();

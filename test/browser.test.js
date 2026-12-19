@@ -3,18 +3,19 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import packagedChromium from '@sparticuz/chromium';
 import {PGlite} from '@electric-sql/pglite';
+import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
 test('phone browser: complete separate participant and organizer flow', {timeout:30000}, async()=>{
- const db=new PGlite(), invite=randomUUID(), adminKey=randomUUID();
+ const db=new PGlite({extensions:{pgcrypto}}), invite=randomUUID(), adminKey=randomUUID(), adminPassword=randomUUID();
  const session=await chromium.launch({executablePath:process.env.CHROMIUM || await packagedChromium.executablePath(), args:['--no-sandbox']});
  const server=createServer(async(req,res)=>{
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -32,6 +33,8 @@ test('phone browser: complete separate participant and organizer flow', {timeout
  try {
   await db.exec('create role anon; create role authenticated;');
   await db.exec(await readFile(new URL('../backend/schema.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/organizer-password.sql',import.meta.url),'utf8'));
+  await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -56,6 +59,22 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   assert.equal(await publicPage.getByText('Демо-сценарии').count(),0);
   if(process.env.PREVIEW_FILE)await publicPage.screenshot({path:process.env.PREVIEW_FILE,fullPage:true});
   assert.match(await publicPage.locator('body').innerText(),/приглашени/iu);
+  await publicPage.getByRole('button',{name:'Кабинет организатора',exact:true}).click();
+  const gate=publicPage.getByRole('dialog',{name:'Кабинет организатора'});
+  await gate.getByLabel('Пароль',{exact:true}).fill('not the password');
+  await gate.getByRole('button',{name:'Показать'}).click();
+  assert.equal(await gate.getByLabel('Пароль',{exact:true}).getAttribute('type'),'text');
+  await gate.getByRole('button',{name:'Скрыть'}).click();
+  await gate.getByRole('button',{name:'Войти',exact:true}).click();
+  await gate.getByText(/Неверный пароль/).waitFor();
+  await gate.getByLabel('Пароль',{exact:true}).fill(adminPassword);
+  await gate.getByRole('button',{name:'Войти',exact:true}).click();
+  await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
+  assert.equal(new URL(publicPage.url()).hash,'#organizer');
+  await publicPage.reload();
+  await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
+  await publicPage.getByRole('button',{name:'Выйти',exact:true}).click();
+  await publicPage.getByRole('heading',{name:/Тайный Дед Мороз ЭМИТ/}).waitFor();
   const a=await join('Миша','Книга'), b=await join('Варя','Какао');
   assert.match(a.url(),/#me=[0-9a-f-]{36}$/u);
   const anyDevice=await session.newPage();

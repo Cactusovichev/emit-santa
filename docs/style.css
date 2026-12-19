@@ -3,3 +3,20 @@
 @media(max-width:760px){.hero{padding:26px 22px 0;border-radius:24px}.hero h1{font-size:clamp(43px,12vw,70px);margin:22px 0 15px}.hero p{max-width:none}.art{position:relative;width:100%;display:block;max-width:370px;margin:-4px auto -3px}.steps{grid-template-columns:1fr;gap:6px}.hero .btn{text-align:center;width:100%;padding:14px}.logo{font-size:19px}header{padding:16px 0}.menu{padding:9px 13px}.tag{font-size:13px}}
 [hidden]{display:none!important}.invite-help{display:inline-block;margin:12px 0;padding:13px 20px;border:1px solid #fff8;border-radius:26px;font-weight:bold}.hero{min-height:365px}.hero h1{max-width:57%}.btn:focus-visible,a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #522025;outline-offset:3px}.hero :focus-visible{outline-color:#fff3d4}.card form button,.row button{min-height:44px}.row{justify-content:flex-start}.card small{font-weight:normal}.card .error{background:#ffdedc;color:#831023}.card .compact{margin-bottom:8px}.card .names{max-height:300px;overflow:auto;overflow-wrap:anywhere}.card h3{margin-top:16px}.card .busy{opacity:.7}.menu{cursor:pointer}.status:empty{display:none}button:disabled{opacity:.55;cursor:not-allowed}footer a{border-bottom:1px solid #dcbab0}dialog h2{margin-bottom:14px}dialog .row button{margin:0}textarea{resize:vertical;min-height:92px}input[readonly]{text-overflow:ellipsis}
 @media(max-width:760px){.hero{min-height:0}.hero h1{max-width:none}.invite-help{margin-bottom:8px}.card .row button{width:100%}}
+#org-open,#org-login button{cursor:pointer;font:bold 16px Arial,sans-serif;border:0;margin:0;min-height:44px;border-radius:28px;color:#a50f21;background:transparent;padding:0 16px}
+#org-open{border:1px solid #deb6ac;font-size:15px}
+#org-open:hover,#org-login button[type=button]:hover{background:#ffeadc}
+#org-login,#org-login *{box-sizing:border-box}
+#org-login{width:min(440px,92vw);max-width:92vw;max-height:92dvh;overflow:auto;margin:auto;padding:clamp(18px,5vw,34px);background:#fffaf0;color:#401a1b;font:16px/1.4 Arial,sans-serif;border:0;border-top:7px solid #c51329;border-radius:24px}
+#org-login::backdrop{background:#35000ba8}
+#org-login #org-close{position:absolute;right:10px;top:9px;width:44px;padding:0;font-size:26px}
+#org-title{color:#a81023;font:bold clamp(28px,7vw,39px)/1.04 Georgia,serif;letter-spacing:-.035em;margin:0 0 24px;max-width:9em}
+#org-login label{font-weight:bold}
+.org-field{display:flex;align-items:center;margin-top:6px;background:white;border:1px solid #caa99e;border-radius:14px}
+.org-field:focus-within{outline:2px solid #aa1427;outline-offset:2px}
+#org-pass{min-width:0;flex:1;width:0;margin:0;background:transparent;padding:14px 10px;border:0;outline:none;font-size:17px}
+#org-login #org-show{padding:0 10px;font-size:14px}
+#org-msg{margin:14px 0;color:#a81023;font-size:15px}
+#org-login #org-submit{background:#bc1026;color:#fff;width:100%;min-height:50px}
+#org-login #org-submit:disabled{background:#805557;cursor:default}
+@media(max-width:480px){#org-open{width:100%}}
