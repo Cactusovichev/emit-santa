@@ -392,7 +392,7 @@ function openReset(key,state){
 async function route(){
   const req=++requestNumber;
   const p=new URLSearchParams(location.hash.slice(1));
-  organizerEntry.hidden=false;
+  organizerEntry.hidden=p.has('join')||p.has('me');
   offerMyGame(null);
   if(dialog.open)dialog.close();
   if(applicationDialog.open)applicationDialog.close();

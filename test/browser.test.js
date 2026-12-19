@@ -53,10 +53,12 @@ test('phone browser: complete separate participant and organizer flow', {timeout
    const p=await session.newPage({viewport:{width:375,height:812}});
    p.setDefaultTimeout(5000);await p.goto(origin+'/#join='+invite);
    await p.getByText(/до 700 ₽/).waitFor();
+   assert.equal(await p.locator('#org-open').isVisible(),false,'organizer footer is hidden on the invitation');
    await p.getByRole('link',{name:/Участвовать/}).click();
    await p.getByText(/до 700 ₽/).waitFor();
    assert.equal(await p.title(),'Тайный Дед Мороз ЭМИТ');
    await p.getByLabel('Имя и фамилия',{exact:true}).waitFor();
+   assert.equal(await p.locator('#org-open').isVisible(),false,'organizer footer stays hidden in the form');
    await p.getByLabel('Имя и фамилия',{exact:true}).fill(name);
    await p.getByLabel('Увлечения',{exact:true}).fill(photo?'Фотография':'Шахматы');
    const username=p.getByLabel('Личный Telegram',{exact:true});
@@ -82,6 +84,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
    await p.getByLabel('Понимаю, кто увидит мою анкету').check();
    await p.getByRole('button',{name:/Отправить анкету/}).click();
    await p.getByText(/Анкета принята/).waitFor();
+   assert.equal(await p.locator('#org-open').isVisible(),false,'organizer footer stays hidden on the personal link');
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),375);
    return p;
   };
@@ -113,10 +116,17 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await publicPage.getByRole('heading',{name:'Установи бюджет подарка'}).waitFor();
   assert.equal(await publicPage.getByRole('button',{name:'Скопировать приглашение'}).count(),0);
   assert.equal(await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).isEnabled(),false);
+  const directOrganizer=await session.newPage();
+  directOrganizer.setDefaultTimeout(5000);
+  await directOrganizer.goto(origin+'/#organizer');
+  await directOrganizer.locator('main').getByRole('button',{name:'Войти',exact:true}).click();
+  await directOrganizer.getByRole('dialog',{name:'Кабинет организатора'}).getByLabel('Пароль',{exact:true}).waitFor();
+  await directOrganizer.close();
   const oldInv=await session.newPage();
   oldInv.setDefaultTimeout(5000);
   await oldInv.goto(origin+'/#join='+invite);
   await oldInv.getByRole('heading',{name:'Приглашение ещё не готово'}).waitFor();
+  assert.equal(await oldInv.locator('#org-open').isVisible(),false,'organizer footer is hidden even on unready invitations');
   assert.equal(await publicPage.getByLabel('Минимум, ₽').count(),0);
   const ceiling=publicPage.getByLabel('Максимальная стоимость подарка, ₽');
   await ceiling.waitFor();
@@ -234,6 +244,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   assert.equal(await anyDevice.locator('#my-game-entry').isVisible(),false);
   await publicPage.goto(origin+'/#join='+invite);
   await publicPage.getByRole('heading',{name:'Неверная ссылка'}).waitFor();
+  assert.equal(await publicPage.locator('#org-open').isVisible(),false,'organizer footer is hidden on expired invitations');
  
  } finally {server.close();await session.close();await db.close()}
 });
