@@ -1,4 +1,4 @@
-import {config} from './config.js';
+import {config} from './config.js?v=20261219-db1';
 
 const panel=document.querySelector('#panel');
 const themes=['post','forest','frost'];
@@ -71,7 +71,7 @@ async function join(invite){
   <form><label>Имя или псевдоним<input name="name" autocomplete="nickname" minlength="2" maxlength="80" required></label>
   <label>Что хотелось бы получить?<textarea name="wishes" maxlength="800" required placeholder="Например: что-нибудь для настолок или хороший чай"></textarea></label>
   <label>Что точно не дарить? <span class="small">Необязательно</span><textarea name="avoid" maxlength="400"></textarea></label>
-  <p class="small">Не указывай телефон, адрес или другую личную информацию. Имя увидят организатор и твой Санта.</p>
+  <p class="small">Используй псевдоним, который узнают ребята. Не пиши фамилию, контакты, адрес или другую личную информацию. Псевдоним увидят организатор и твой Санта.</p>
   <button class="action" type="submit">Отправить анкету</button></form>`);
  budget(info.budget);
  const form=el('form');let key=null;
