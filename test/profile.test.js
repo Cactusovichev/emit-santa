@@ -38,3 +38,32 @@ test('private profiles are compatible with existing participants and only go to 
   await assert.rejects(rpc('me',{key:invite}),/invalid_key/);
  } finally {await db.close();}
 });
+
+test('new registrations require a personal Telegram username and old channels are never shown as contacts', async()=>{
+ const db=new PGlite(), admin=randomUUID(),invite=randomUUID(),a=randomUUID(),b=randomUUID();
+ const rpc=async(name,p)=>(await db.query('select public.santa_'+name+'($1::jsonb) as v',[JSON.stringify(p)])).rows[0].v;
+ try {
+  await db.exec('create role anon; create role authenticated;');
+  for(const name of ['schema','participant-profile'])await db.exec(await readFile(new URL('../backend/'+name+'.sql',import.meta.url),'utf8'));
+  await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,admin]);
+  await db.exec('set role anon');
+  await rpc('join',{invite,key:a,profile:1,name:'Вася Зимин',interests:'Лыжи',wishes:'Книга',telegram:'https://t.me/old_channel'});
+  await db.exec('reset role');
+  await db.exec(await readFile(new URL('../backend/participant-telegram.sql',import.meta.url),'utf8'));
+  await db.exec('set role anon');
+  const person={invite,key:b,profile:2,name:'Анна Смирнова',wishes:'Альбом',interests:'Фото'};
+  await assert.rejects(rpc('join',person),/invalid_telegram/);
+  await assert.rejects(rpc('join',{...person,telegram_username:'https://t.me/a_channel'}),/invalid_telegram/);
+  await assert.rejects(rpc('join',{...person,telegram_username:'+79991234567'}),/invalid_telegram/);
+  await rpc('join',{...person,telegram_username:'@Anna_test'});
+  assert.equal((await rpc('me',{key:a})).recipient,null);
+  assert.equal(JSON.stringify(await rpc('admin',{key:admin})).includes('Anna_test'),false);
+  await rpc('close',{key:admin});
+  await rpc('draw',{key:admin});
+  assert.equal((await rpc('me',{key:a})).recipient.telegram_username,'Anna_test');
+  const old=(await rpc('me',{key:b})).recipient;
+  assert.equal(old.name,'Вася Зимин');
+  assert.equal('telegram_username' in old,false);
+  assert.equal('telegram' in old,false);
+ } finally {await db.close();}
+});

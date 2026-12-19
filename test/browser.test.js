@@ -37,6 +37,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/reset-round.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/reset-round-scope.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/participant-profile.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/participant-telegram.sql',import.meta.url),'utf8'));
   await db.query("insert into santa.login_config(password_hash,invite) values(extensions.crypt($1,extensions.gen_salt('bf',4)),$2)",[adminPassword,invite]);
   await db.query('insert into santa.event(invite_hash,admin_hash) values(santa.hash($1),santa.hash($2))',[invite,adminKey]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -49,6 +50,11 @@ test('phone browser: complete separate participant and organizer flow', {timeout
    await p.getByLabel('Имя и фамилия',{exact:true}).waitFor();
    await p.getByLabel('Имя и фамилия',{exact:true}).fill(name);
    await p.getByLabel('Увлечения',{exact:true}).fill(photo?'Фотография':'Шахматы');
+   const username=p.getByLabel('Личный Telegram',{exact:true});
+   await username.waitFor();
+   assert.equal(await username.getAttribute('required'),'');
+   assert.equal(await p.getByLabel(/Telegram-канал/).count(),0);
+   await username.fill(photo?'@varya_test':'misha_test');
    if(photo){
      const png=Buffer.from(await p.evaluate(()=>{
        const c=document.createElement('canvas');c.width=c.height=64;
@@ -62,7 +68,6 @@ test('phone browser: complete separate participant and organizer flow', {timeout
      assert.equal(await p.getByLabel('Увлечения',{exact:true}).inputValue(),'Фотография');
      await p.locator('#profile-photo').setInputFiles(file);
      await p.getByRole('button',{name:'Заменить фото',exact:true}).waitFor();
-     await p.getByLabel(/Telegram-канал/).fill('https://t.me/emit_demo');
    }
    await p.getByLabel('Пожелания').fill(wishes);
    await p.getByRole('button',{name:/Отправить анкету/}).click();
@@ -121,7 +126,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await admin.goto(origin+'/#admin='+adminKey);
   await admin.getByText('Миша Зимин',{exact:true}).waitFor();
   assert.equal(await admin.locator('#org-open').isVisible(),false);
-  assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|emit_demo/u);
+  assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|varya_test|misha_test/u);
   await admin.getByLabel(/бюджет на подарок/i).fill('700');
   await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
   await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
@@ -146,9 +151,9 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await portrait.waitFor();
   await a.waitForFunction(()=>document.querySelector('.recipient-photo')?.naturalWidth>0);
   assert.match(await portrait.getAttribute('src'),/^data:image\/jpeg;base64,/u);
-  assert.equal(await a.getByRole('link',{name:/Открыть Telegram-канал/}).getAttribute('href'),'https://t.me/emit_demo');
+  assert.equal(await a.getByRole('link',{name:'@varya_test'}).getAttribute('href'),'https://t.me/varya_test');
   assert.equal(await b.getByRole('img',{name:'Фото получателя'}).count(),0);
-  assert.equal(await b.getByRole('link',{name:/Открыть Telegram-канал/}).count(),0);
+  assert.equal(await b.getByRole('link',{name:'@misha_test'}).getAttribute('href'),'https://t.me/misha_test');
   for (const page of [a,b,admin]) {
    assert.equal(await page.locator('.themes, [data-theme]').count(),0);
    assert.doesNotMatch(await page.locator('body').innerText(),/актив/iu);

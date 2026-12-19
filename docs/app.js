@@ -17,7 +17,7 @@ function saveSession(value){
 const messages = {
   invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
-  invalid_telegram: 'Укажи ссылку на Telegram-канал в формате https://t.me/название.',
+  invalid_telegram: 'Укажи личный @username из настроек Telegram. Не номер телефона и не ссылку на канал.',
   invalid_portrait: 'Не удалось сохранить фото. Попробуй другое или удали его.',
   closed: 'Запись уже закрыта.',
   need_two: 'Для жеребьёвки нужны хотя бы два человека.',
@@ -147,7 +147,7 @@ function invitation(invite,budget,personalKey){
     art+'</div><div class="steps">'+steps.map(([title,text],i)=>'<section><span class="num">'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+text+'</p></div></section>').join('')+'</div>';
   app.removeAttribute('aria-busy');
 }
-const telegramLink = /^https:\/\/t[.]me\/[A-Za-z0-9_]{1,64}$/u;
+const telegramName = /^[A-Za-z0-9_]{3,32}$/u;
 const jpegPayload = /^[A-Za-z0-9+/]+={0,2}$/u;
 async function preparePhoto(file){
   if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('invalid_portrait');
@@ -170,6 +170,8 @@ async function preparePhoto(file){
 function form(invite,info){
   card(`<h2>Расскажи о себе</h2><p>Помоги своему Тайному Деду Морозу выбрать подарок, который тебе понравится.</p>
     <form class="profile-form"><label>Имя и фамилия<input name="name" autocomplete="name" maxlength="80" placeholder="Например, Анна Смирнова" required></label>
+    <label>Личный Telegram<input name="telegram_username" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="tg-help" required></label>
+    <p id="tg-help" class="link-help">Укажи своё имя пользователя из настроек Telegram, не канал и не номер телефона.</p>
     <label>Увлечения<textarea name="interests" maxlength="500" placeholder="Чем любишь заниматься в свободное время?" required></textarea></label>
     <label>Пожелания<textarea name="wishes" maxlength="800" placeholder="Что тебе хотелось бы получить?" required></textarea></label>
     <label>Что не дарить <small>· необязательно</small><textarea name="avoid" maxlength="400" placeholder="Что тебе точно не пригодится?"></textarea></label>
@@ -184,14 +186,13 @@ function form(invite,info){
         <small>JPG, PNG или WebP до 8 МБ</small>
       </div>
     </div><p class="photo-message" role="status"></p>
-    <label>Telegram-канал <small>· необязательно</small><input type="url" name="telegram" maxlength="77" placeholder="https://t.me/…"></label>
-    <p class="note profile-private"><span aria-hidden="true">🔒</span> Твои увлечения, фото и канал увидит только тот, кто будет дарить тебе подарок, и только после жеребьёвки.</p>
+    <p class="note profile-private"><span aria-hidden="true">🔒</span> Твои увлечения, фото и личный Telegram увидит только тот, кто будет дарить тебе подарок, и только после жеребьёвки.</p>
     <button class="profile-submit" type="submit">Отправить анкету →</button></form>`+detail(info.budget));
   const f=app.querySelector('form'), b=f.querySelector('[type=submit]');
   const file=f.querySelector('#profile-photo'), preview=f.querySelector('.photo-preview');
   const placeholder=f.querySelector('.photo-placeholder'), select=f.querySelector('[data-photo-select]');
   const clear=f.querySelector('[data-photo-clear]'), photoStatus=f.querySelector('.photo-message');
-  const name=f.elements.name, interests=f.elements.interests, telegram=f.elements.telegram;
+  const name=f.elements.name, interests=f.elements.interests, telegram=f.elements.telegram_username;
   let key, portrait='', photoJob=0, preparing=false, submitting=false;
   const syncForm=()=>{
     b.disabled=preparing||submitting;
@@ -225,15 +226,15 @@ function form(invite,info){
     e.preventDefault();
     if(b.disabled)return;
     const fullName=name.value.trim().replace(/\s+/gu,' ');
-    const channel=telegram.value.trim();
+    const username=telegram.value.trim().replace(/^@/u,'');
     name.setCustomValidity(/\S+ \S+/u.test(fullName)?'':'Введи имя и фамилию.');
     interests.setCustomValidity(interests.value.trim()?'':'Напиши хотя бы одно увлечение.');
-    telegram.setCustomValidity(!channel||telegramLink.test(channel)?'':messages.invalid_telegram);
+    telegram.setCustomValidity(telegramName.test(username)?'':messages.invalid_telegram);
     if(!f.reportValidity())return;
     const nav=requestNumber;submitting=true;syncForm();
     try {
       key ??= crypto.randomUUID();
-      await rpc('join',{invite,key,profile:1,...Object.fromEntries(new FormData(f)),name:fullName,portrait});
+      await rpc('join',{invite,key,profile:2,...Object.fromEntries(new FormData(f)),name:fullName,telegram_username:username,portrait});
       rememberPersonal(key);
       if(nav!==requestNumber) return;
       history.replaceState(null,'',url({me:key}));
@@ -248,7 +249,7 @@ function personal(key,state){
     const showPhoto=typeof r.portrait==='string'&&r.portrait.length<=196608&&jpegPayload.test(r.portrait);
     card('<p class="player-status">Твой получатель определён</p><h2>Ты даришь подарок</h2><div class="recipient-person">'+
       (showPhoto?'<img class="recipient-photo" alt="Фото получателя">':'')+'<div><h3>'+escape(r.name)+'</h3>'+
-      (telegramLink.test(r.telegram||'')?'<a class="recipient-channel" href="'+escape(r.telegram)+'" target="_blank" rel="noopener noreferrer">Открыть Telegram-канал ↗</a>':'')+
+      (telegramName.test(r.telegram_username||'')?'<a class="recipient-channel" href="https://t.me/'+escape(r.telegram_username)+'" target="_blank" rel="noopener noreferrer">@'+escape(r.telegram_username)+'</a>':'')+
       '</div></div>'+(r.interests?'<strong>Чем увлекается</strong><p class="wish">'+escape(r.interests)+'</p>':'')+
       '<strong>Что хочется получить</strong><p class="wish">'+escape(r.wishes)+'</p>'+
       (r.avoid?'<div class="note avoid-gift"><strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p></div>':'')+detail(state.budget));
