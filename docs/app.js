@@ -4,6 +4,7 @@ const app = document.querySelector('#app');
 const dialog = document.querySelector('#box');
 const art = document.querySelector('#art').innerHTML;
 const gate = document.querySelector('#org-login');
+const organizerEntry = document.querySelector('#org-open');
 const resetDialog = document.querySelector('#reset-dialog');
 const sessionKey = 'emit.organizer.session.v1';
 let organizerSession = null;
@@ -139,6 +140,7 @@ function personal(key,state){
   button('[data-refresh]',route);
 }
 function organizer(key,invite,state,sessionLogin=false){
+  organizerEntry.hidden=true;
   const open=state.status==='open', closed=state.status==='closed';
   const phase=open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
   card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+detail(state.budget)+
@@ -191,6 +193,7 @@ function openReset(key,state){
 async function route(){
   const req=++requestNumber;
   const p=new URLSearchParams(location.hash.slice(1));
+  organizerEntry.hidden=false;
   if(dialog.open)dialog.close();
   if(gate.open)gate.close();
   app.setAttribute('aria-busy','true');

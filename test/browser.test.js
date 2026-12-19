@@ -72,6 +72,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await gate.getByRole('button',{name:'Войти',exact:true}).click();
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   assert.equal(new URL(publicPage.url()).hash,'#organizer');
+  assert.equal(await publicPage.locator('#org-open').isVisible(),false);
   await publicPage.reload();
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   await publicPage.getByRole('button',{name:'Выйти',exact:true}).click();
@@ -86,6 +87,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   admin.setDefaultTimeout(5000);
   await admin.goto(origin+'/#admin='+adminKey);
   await admin.getByText('Миша',{exact:true}).waitFor();
+  assert.equal(await admin.locator('#org-open').isVisible(),false);
   await admin.getByLabel(/бюджет на подарок/i).fill('700');
   await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
   await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
