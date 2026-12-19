@@ -1,141 +1,191 @@
 import {config} from './config.js?v=20261219-db1';
 
-const panel=document.querySelector('#panel');
-const messages={
- invalid_key:'Эта ссылка недействительна. Проверь, что она скопирована целиком.',
- invalid_form:'Проверь поля анкеты или сумму бюджета.',
- closed:'Запись уже закрыта.',
- need_two:'Нужны хотя бы два участника.',
- close_first:'Сначала закрой запись.',
- capacity:'Запись заполнена.',
- offline:'Не удалось связаться с сайтом. Попробуй ещё раз.'
+const app = document.querySelector('#app');
+const dialog = document.querySelector('#box');
+const art = document.querySelector('#art').innerHTML;
+const messages = {
+  invalid_key: 'Проверь, что ссылка скопирована целиком. Если она всё равно не открывается, попроси организатора повторить приглашение.',
+  invalid_form: 'Проверь поля анкеты или сумму бюджета.',
+  closed: 'Запись уже закрыта.',
+  need_two: 'Для жеребьёвки нужны хотя бы два человека.',
+  close_first: 'Сначала закрой запись.',
+  capacity: 'Запись заполнена.',
+  offline: 'Не удалось связаться с сайтом. Попробуй ещё раз.'
 };
-async function rpc(name,p){
- let response;
- try{response=await fetch(config.url.replace(/\/$/,'')+'/rest/v1/rpc/santa_'+name,{
-  method:'POST',headers:{'Content-Type':'application/json',apikey:config.key},
-  body:JSON.stringify({p}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)
- })}catch{throw new Error('offline')}
- const data=await response.json().catch(()=>null);
- if(!response.ok||!data)throw new Error(data?.message||'offline');
- return data;
-}
-function view(k,title,html=''){
- panel.innerHTML='<p class="kicker">'+k+'</p><h2>'+title+'</h2>'+html+'<p class="status" hidden role="status"></p>';
- panel.setAttribute('aria-busy','false');
-}
-const el=(s)=>panel.querySelector(s);
-function report(text,error=false){
- const e=el('.status');if(e){e.hidden=false;e.classList.toggle('error',error);e.textContent=text}
-}
-function connect(button,fn){
- button.addEventListener('click',async()=>{
-  button.disabled=true;
-  try{await fn()}catch(err){report(messages[err.message]||messages.offline,true)}
-  finally{button.disabled=false}
- });
-}
-const keyPattern=/^[a-f0-9-]{36}$/;
-function link(params){const url=new URL(location.href);url.search='';url.hash=new URLSearchParams(params).toString();return url.href}
-function copy(button,value){
- connect(button,async()=>{
-  try{await navigator.clipboard.writeText(value);report('Ссылка скопирована.')}
-  catch{
-   let input=el('.copy-value');
-   if(!input){input=document.createElement('input');input.className='copy-value';input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');el('.status').before(input)}
-   input.value=value;input.select();report('Скопируй выделенную ссылку.');
-  }
- });
-}
-function budget(value){if(value!=null && el('.budget'))el('.budget').textContent='Бюджет на подарок: '+new Intl.NumberFormat('ru-RU').format(value)+' ₽.'}
+const message = error => messages[error?.message] ?? messages.offline;
+const escape = text => String(text ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+const keyShape = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+let requestNumber = 0;
 
-function home(){
- view('ОБМЕН ПОДАРКАМИ','Как это работает?',`
- <ol class="steps"><li>Открой приглашение от организатора.</li><li>Заполни короткую анкету и сохрани личную ссылку.</li><li>После жеребьёвки загляни в свой личный конверт.</li></ol>
- <p class="small">${config.url&&config.key?'Если анкета уже заполнена, открой свою личную ссылку.':'Запись ещё не открыта. Дождись приглашения от организатора.'}</p>`);
+async function rpc(name,p){
+  let response;
+  try {
+    response = await fetch(config.url.replace(/\/$/,'')+'/rest/v1/rpc/santa_'+name,{
+      method:'POST', headers:{'Content-Type':'application/json',apikey:config.key},
+      body:JSON.stringify({p}), credentials:'omit', cache:'no-store',
+      referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)
+    });
+  } catch { throw new Error('offline'); }
+  const data = await response.json().catch(()=>null);
+  if(!response.ok || !data) throw new Error(data?.message || 'offline');
+  return data;
 }
-async function join(invite){
- const info=await rpc('info',{invite});
- if(info.status!=='open'){view('ПОЧТА ЗАКРЫТА','Запись закончилась','<p>Если ты уже участвуешь, проверь свою личную ссылку.</p>');return}
- view('01 / АНКЕТА','Хочу участвовать',`
-  <p>Подарок готовит каждый участник. Увидит твои пожелания только твой Санта.</p><p class="budget"></p>
-  <form><label>Имя или псевдоним<input name="name" autocomplete="nickname" minlength="2" maxlength="80" required></label>
-  <label>Что хотелось бы получить?<textarea name="wishes" maxlength="800" required placeholder="Например: что-нибудь для настолок или хороший чай"></textarea></label>
-  <label>Что точно не дарить? <span class="small">Необязательно</span><textarea name="avoid" maxlength="400"></textarea></label>
-  <p class="small">Используй псевдоним, который узнают ребята. Не пиши фамилию, контакты, адрес или другую личную информацию. Псевдоним увидят организатор и твой Санта.</p>
-  <button class="action" type="submit">Отправить анкету</button></form>`);
- budget(info.budget);
- const form=el('form');let key=null;
- form.onsubmit=async ev=>{
-  ev.preventDefault();const button=el('button');button.disabled=true;
-  try{
-   key??=crypto.randomUUID();
-   const values=Object.fromEntries(new FormData(form));
-   await rpc('join',{invite,key,...values});
-   history.replaceState(null,'',link({me:key}));
-   await me(key);
-  }catch(err){report(messages[err.message]||messages.offline,true)}
-  finally{button.disabled=false}
- };
+function url(params){
+  const u = new URL(location.href);
+  u.search = '';
+  u.hash = new URLSearchParams(params).toString();
+  return u.href;
 }
-async function me(key){
- const state=await rpc('me',{key});
- if(!state.recipient){
-  view('02 / ОЖИДАНИЕ','Анкета принята',`
-   <p>Когда пройдёт жеребьёвка, здесь появятся имя и пожелания человека, которому ты готовишь подарок.</p>
-   <div class="ticket">Сохрани личную ссылку. Не пересылай её: тот, у кого она есть, сможет открыть твой конверт.</div>
-   <div class="row"><button class="action" data-copy>Скопировать личную ссылку</button><button class="action secondary" data-refresh>Обновить статус</button></div>`);
- }else{
-  view('03 / ТВОЙ КОНВЕРТ','Тебе выпал участник',`
-   <div class="ticket"><strong data-name></strong><span data-wishes></span></div>
-   <div class="ticket" data-avoid-box hidden><strong>Что не дарить</strong><span data-avoid></span></div>
-   <p class="budget"></p><p>Подготовь подарок и принеси его 25 декабря. Место встречи уточнит организатор. Не раскрывай своего подопечного заранее.</p>
-   <div class="row"><button class="action secondary" data-copy>Скопировать личную ссылку</button></div>`);
-  el('[data-name]').textContent=state.recipient.name;
-  el('[data-wishes]').textContent=state.recipient.wishes;
-  if(state.recipient.avoid){el('[data-avoid-box]').hidden=false;el('[data-avoid]').textContent=state.recipient.avoid}
-  budget(state.budget);
- }
- copy(el('[data-copy]'),link({me:key}));
- if(el('[data-refresh]'))connect(el('[data-refresh]'),()=>me(key));
+function button(selector,action,root=app){
+  const b=root.querySelector(selector);
+  if(!b) return;
+  b.addEventListener('click',async ()=>{
+    b.disabled=true;
+    try{await action(b);}
+    catch(error){status(message(error),true,root);}
+    finally{b.disabled=false;}
+  });
 }
-async function admin(key,invite){
- const state=await rpc('admin',{key});
- view('КАБИНЕТ ОРГАНИЗАТОРА','Участники',`
- <p data-phase></p><p class="budget"></p><ol class="names"></ol>
- ${state.status==='open'?'<label>Бюджет на подарок, ₽ <span class="small">Необязательно. Без суммы участники увидят только дату.</span><input type="number" min="1" max="100000" step="1" name="budget"></label>':''}
- <div class="row">${state.status==='open'&&keyPattern.test(invite||'')?'<button class="action secondary" data-invite>Скопировать приглашение</button>':''}
- ${state.status==='open'?'<button class="action" data-close>Закрыть запись</button>':''}
- ${state.status==='closed'?'<button class="action" data-draw>Провести жеребьёвку</button><button class="action" data-confirm hidden>Подтвердить жеребьёвку</button>':''}
- <button class="action secondary" data-refresh>Обновить список</button></div>`);
- const phases={open:'Запись открыта',closed:'Запись закрыта',drawn:'Жеребьёвка завершена'};
- el('[data-phase]').textContent=phases[state.status]+' · '+state.names.length+' участн.';
- for(const name of state.names){const li=document.createElement('li');li.textContent=name;el('ol').append(li)}
- budget(state.budget);
- if(el('[data-invite]'))copy(el('[data-invite]'),link({join:invite}));
- if(el('[data-close]'))connect(el('[data-close]'),async()=>{
-  const input=el('input');if(!input.reportValidity())return;
-  await rpc('close',{key,budget:input.value||null});await admin(key,invite);
- });
- if(el('[data-draw]')){
-  el('[data-draw]').onclick=()=>{el('[data-draw]').hidden=true;el('[data-confirm]').hidden=false;el('[data-confirm]').focus();report('Результаты сразу станут видны по личным ссылкам. Повторно разыграть пары нельзя.')};
-  connect(el('[data-confirm]'),async()=>{await rpc('draw',{key});await admin(key,invite)});
- }
- connect(el('[data-refresh]'),()=>admin(key,invite));
+function status(text,error=false,root=app){
+  const p=root.querySelector('.status');
+  if(!p) return;
+  p.textContent=text;
+  p.classList.toggle('error',error);
+  p.classList.toggle('note',Boolean(text));
+}
+function copy(selector,value){
+  button(selector,async b=>{
+    try{await navigator.clipboard.writeText(value); b.textContent='Скопировано ✓';}
+    catch {
+      const row=b.closest('.row')||b.parentElement;
+      let field=row.querySelector('input[readonly]');
+      if(!field){
+        field=document.createElement('input');field.readOnly=true;
+        field.setAttribute('aria-label','Ссылка для копирования');
+        row.append(field);
+      }
+      field.value=value;field.focus();field.select();
+      status('Скопируй выделенную ссылку.');
+    }
+  });
+}
+function confirm(title,description,label,action){
+  dialog.innerHTML='<h2 id="dialog-title">'+title+'</h2><p>'+description+'</p><div class="row"><button data-cancel class="light" autofocus>Отмена</button><button data-proceed>'+label+'</button></div><p class="status" role="status"></p>';
+  dialog.showModal();
+  button('[data-cancel]',()=>dialog.close(),dialog);
+  button('[data-proceed]',async()=>{await action();if(dialog.open)dialog.close();},dialog);
+}
+const cash = v => Number.isInteger(v)?new Intl.NumberFormat('ru-RU').format(v)+' ₽':'';
+const detail = budget=>'<div class="note">Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'. Место уточнит организатор.</div>';
+function card(html){
+  app.innerHTML='<article class="card">'+html+'<p class="status" role="status"></p></article>';
+  app.removeAttribute('aria-busy');
+}
+function invitation(invite,budget){
+  const steps=[
+    ['Заполни анкету','Подскажи, что тебе подарить, и сохрани личную ссылку.'],
+    ['Узнай, кому даришь','После жеребьёвки открой ссылку и прочитай пожелания.'],
+    ['Встретимся 25 декабря','Подготовь подарок. Место встречи уточнит организатор.']
+  ];
+  app.innerHTML='<div class="hero"><span class="tag">✳　Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'</span><h1>Тайный<br>Дед Мороз<br>ЭМИТ</h1><p>Закрытый обмен подарками для ребят ЭМИТа. Подари сюрприз кому-то из своих и получи свой!</p>'+
+    (invite?'<a class="btn" href="'+escape(url({join:invite,form:'1'}))+'">Участвовать　→</a>':'<span class="invite-help">Для участия открой приглашение от организатора</span>')+
+    art+'</div><div class="steps">'+steps.map(([title,text],i)=>'<section><span class="num">'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+text+'</p></div></section>').join('')+'</div>';
+  app.removeAttribute('aria-busy');
+}
+function form(invite,info){
+  card(`<h2>Твоя анкета</h2><p>Напиши так, чтобы тебя узнали. Не указывай фамилию, контакты, адрес или другую личную информацию.</p>
+    <form><label>Псевдоним<input name="name" autocomplete="nickname" minlength="2" maxlength="80" placeholder="Например, Саша из хора" required></label>
+    <label>Пожелания<textarea name="wishes" maxlength="800" placeholder="Что тебя порадует?" required></textarea></label>
+    <label>Что не дарить <small>· необязательно</small><textarea name="avoid" maxlength="400"></textarea></label>
+    <button>Отправить анкету →</button></form>`+detail(info.budget));
+  const f=app.querySelector('form');
+  let key;
+  f.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const b=f.querySelector('button');
+    if(b.disabled)return;
+    const nav=requestNumber;b.disabled=true;
+    try {
+      key ??= crypto.randomUUID();
+      await rpc('join',{invite,key,...Object.fromEntries(new FormData(f))});
+      if(nav!==requestNumber) return;
+      history.replaceState(null,'',url({me:key}));
+      await route();
+    } catch(error) {if(nav===requestNumber)status(message(error),true);}
+    finally{b.disabled=false;}
+  });
+}
+function personal(key,state){
+  const r=state.recipient;
+  if(r){
+    card('<h2>Ты даришь подарок</h2><h3>'+escape(r.name)+'</h3><p class="wish">'+escape(r.wishes)+'</p>'+
+      (r.avoid?'<strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p>':'')+detail(state.budget));
+    return;
+  }
+  card('<h2>Ты в игре!</h2><p>Анкета принята. Ждём жеребьёвку. Вернись сюда после неё и узнай, кому даришь и о чём этот человек мечтает.</p><label>Твоя личная ссылка<input class="personal-link" aria-label="Личная ссылка" readonly></label><p>Сохрани её и никому не пересылай: по ней открывается результат.</p><div class="row"><button data-copy>Скопировать ссылку</button><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget));
+  app.querySelector('.personal-link').value=url({me:key});
+  copy('[data-copy]',url({me:key}));
+  button('[data-refresh]',route);
+}
+function organizer(key,invite,state){
+  const open=state.status==='open', closed=state.status==='closed';
+  const phase=open?'Запись открыта':closed?'Запись закрыта':'Жеребьёвка прошла ✓';
+  card('<h2>Кабинет организатора</h2><strong>'+phase+'</strong>'+detail(state.budget)+
+    '<div class="row">'+(keyShape.test(invite||'')?'<button data-invite>Скопировать приглашение</button>':'')+'<button class="light" data-refresh>Обновить список</button></div><hr>'+
+    (open?'<label>Общий бюджет на подарок, ₽ <small>· необязательно, сохраняется при закрытии записи</small><input type="number" min="1" max="100000" step="1" name="budget" placeholder="Без ограничения"></label><hr>':'')+
+    '<h3>Участники · '+state.names.length+'</h3>'+
+    (state.names.length?'<ol class="names">'+state.names.map(n=>'<li>'+escape(n)+'</li>').join('')+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
+    (open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
+  copy('[data-invite]',url({join:invite||''}));
+  button('[data-refresh]',route);
+  button('[data-close]',()=>{
+    const input=app.querySelector('[name=budget]');
+    if(!input.reportValidity())return;
+    if(state.names.length<2){status(messages.need_two,true);return;}
+    confirm('Закрыть запись?','Новые анкеты больше не принимаются. Жеребьёвку запустишь отдельно.','Да, закрыть запись',
+      async()=>{await rpc('close',{key,budget:input.value||null});await route();});
+  });
+  button('[data-draw]',()=>confirm('Провести жеребьёвку?','Каждый получит одного адресата. Результаты сразу появятся по личным ссылкам. Изменить пары будет нельзя.','Да, распределить подарки',
+    async()=>{await rpc('draw',{key});await route();}));
 }
 async function route(){
- const p=new URLSearchParams(location.hash.slice(1));
- try{
-  if(!config.url||!config.key){home();return}
-  if(p.has('admin')){await admin(p.get('admin'),p.get('invite'));return}
-  if(p.has('me')){await me(p.get('me'));return}
-  if(p.has('join')){await join(p.get('join'));return}
-  home();
- }catch(err){
-  view('ТАЙНЫЙ ДЕД МОРОЗ','Не удалось открыть ссылку','<button class="action secondary" data-retry>Повторить</button>');
-  report(messages[err.message]||messages.offline,true);
-  connect(el('[data-retry]'),route);
- }
+  const req=++requestNumber;
+  const p=new URLSearchParams(location.hash.slice(1));
+  if(dialog.open)dialog.close();
+  app.setAttribute('aria-busy','true');
+  try {
+    if(p.has('admin')){
+      const key=p.get('admin');if(!keyShape.test(key))throw new Error('invalid_key');
+      const s=await rpc('admin',{key});
+      if(req===requestNumber)organizer(key,p.get('invite'),s);
+      return;
+    }
+    if(p.has('me')){
+      const key=p.get('me');if(!keyShape.test(key))throw new Error('invalid_key');
+      const s=await rpc('me',{key});
+      if(req===requestNumber)personal(key,s);
+      return;
+    }
+    if(p.has('join')){
+      const invite=p.get('join');if(!keyShape.test(invite))throw new Error('invalid_key');
+      const s=await rpc('info',{invite});
+      if(req!==requestNumber)return;
+      if(s.status!=='open')card('<h2>Запись закрыта</h2><p>Если ты уже в игре, открой свою личную ссылку.</p>'+detail(s.budget));
+      else if(p.get('form')==='1')form(invite,s);
+      else invitation(invite,s.budget);
+      return;
+    }
+    if(location.hash)throw new Error('invalid_key');
+    invitation(null,null);
+  } catch(error){
+    if(req!==requestNumber)return;
+    if(error.message==='invalid_key')card('<h2>Неверная ссылка</h2><p>'+messages.invalid_key+'</p>');
+    else{
+      card('<h2>Не удалось открыть страницу</h2><button data-retry>Повторить</button>');
+      status(message(error),true);
+      button('[data-retry]',route);
+    }
+  }
 }
-window.addEventListener('hashchange',route);
+window.addEventListener('hashchange',()=>{window.scrollTo(0,0);route();});
 route();

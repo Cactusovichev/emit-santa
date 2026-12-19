@@ -38,23 +38,40 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const join=async(name,wishes)=>{
    const p=await session.newPage({viewport:{width:375,height:812}});
    p.setDefaultTimeout(5000);await p.goto(origin+'/#join='+invite);
+   await p.getByRole('link',{name:/Участвовать/}).click();
    assert.equal(await p.title(),'Тайный Дед Мороз ЭМИТ');
-   await p.getByLabel('Имя или псевдоним').fill(name);
-   await p.getByLabel('Что хотелось бы получить?').fill(wishes);
-   await p.getByRole('button',{name:'Отправить анкету'}).click();
-   await p.getByText('Анкета принята').waitFor();
+   await p.getByLabel('Псевдоним').fill(name);
+   await p.getByLabel('Пожелания').fill(wishes);
+   await p.getByRole('button',{name:/Отправить анкету/}).click();
+   await p.getByText(/Анкета принята/).waitFor();
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),375);
    return p;
   };
+  const publicPage=await session.newPage({viewport:{width:320,height:780}});
+  await publicPage.goto(origin+'/');
+  publicPage.setDefaultTimeout(5000);
+  await publicPage.getByRole('heading',{name:/Тайный Дед Мороз ЭМИТ/}).waitFor();
+  assert.equal(await publicPage.locator('.hero svg.art').count(),1);
+  assert.equal(await publicPage.evaluate(()=>document.documentElement.scrollWidth),320);
+  assert.equal(await publicPage.getByText('Демо-сценарии').count(),0);
+  if(process.env.PREVIEW_FILE)await publicPage.screenshot({path:process.env.PREVIEW_FILE,fullPage:true});
+  assert.match(await publicPage.locator('body').innerText(),/приглашени/iu);
   const a=await join('Миша','Книга'), b=await join('Варя','Какао');
+  assert.match(a.url(),/#me=[0-9a-f-]{36}$/u);
+  const anyDevice=await session.newPage();
+  anyDevice.setDefaultTimeout(5000);
+  await anyDevice.goto(a.url());
+  await anyDevice.getByText(/Анкета принята/).waitFor();
   const admin=await session.newPage();
+  admin.setDefaultTimeout(5000);
   await admin.goto(origin+'/#admin='+adminKey);
   await admin.getByText('Миша',{exact:true}).waitFor();
-  await admin.getByLabel('Бюджет на подарок, ₽').fill('700');
-  await admin.getByRole('button',{name:'Закрыть запись'}).click();
-  await admin.getByRole('button',{name:'Провести жеребьёвку'}).click();
-  await admin.getByRole('button',{name:'Подтвердить жеребьёвку'}).click();
-  await admin.getByText('Жеребьёвка завершена').waitFor();
+  await admin.getByLabel(/бюджет на подарок/i).fill('700');
+  await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
+  await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
+  await admin.getByRole('button',{name:'Запустить жеребьёвку'}).click();
+  await admin.getByRole('button',{name:'Да, распределить подарки'}).click();
+  await admin.getByText(/Жеребьёвка прошла/).waitFor();
   await a.reload();
   await a.getByText('Варя',{exact:true}).waitFor();
   await a.getByText('Какао',{exact:true}).waitFor();
@@ -63,8 +80,8 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   for (const page of [a,b,admin]) {
    assert.equal(await page.locator('.themes, [data-theme]').count(),0);
    assert.doesNotMatch(await page.locator('body').innerText(),/актив/iu);
-   assert.equal(await page.locator('.poster').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(187, 36, 28)');
+   assert.equal(await page.locator('article.card').count(),1);
   }
-  assert.match(await a.locator('#panel').innerText(),/25 декабря/);
+  assert.match(await a.locator('#app').innerText(),/25 декабря/);
  } finally {server.close();await session.close();await db.close()}
 });
