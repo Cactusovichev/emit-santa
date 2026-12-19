@@ -5,6 +5,7 @@ const dialog = document.querySelector('#box');
 const art = document.querySelector('#art').innerHTML;
 const gate = document.querySelector('#org-login');
 const organizerEntry = document.querySelector('#org-open');
+const myGameEntry = document.querySelector('#my-game-entry');
 const resetDialog = document.querySelector('#reset-dialog');
 const sessionKey = 'emit.organizer.session.v1';
 let organizerSession = null;
@@ -28,6 +29,35 @@ const message = error => messages[error?.message] ?? messages.offline;
 const escape = text => String(text ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
 const keyShape = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 let requestNumber = 0;
+const personalStorageKey = 'emit-santa.personal-link.v1';
+let rememberedKey = null;
+try {
+  const saved = localStorage.getItem(personalStorageKey);
+  if(keyShape.test(saved||'')) rememberedKey=saved;
+} catch {}
+function rememberPersonal(key){
+  rememberedKey=key;
+  try {
+    if(key) localStorage.setItem(personalStorageKey,key);
+    else localStorage.removeItem(personalStorageKey);
+  } catch {}
+}
+async function recoverPersonal(){
+  const key=rememberedKey;
+  if(!key)return null;
+  try {
+    await rpc('me',{key});
+    return rememberedKey===key?key:null;
+  } catch(error) {
+    if(error.message==='invalid_key'&&rememberedKey===key)rememberPersonal(null);
+    return null;
+  }
+}
+function offerMyGame(key){
+  myGameEntry.hidden=!key;
+  if(key) myGameEntry.href=url({me:key});
+  else myGameEntry.removeAttribute('href');
+}
 
 async function rpc(name,p){
   let response;
@@ -81,11 +111,20 @@ function copy(selector,value){
     }
   });
 }
-function confirm(title,description,label,action){
-  dialog.innerHTML='<h2 id="dialog-title">'+title+'</h2><p>'+description+'</p><div class="row"><button data-cancel class="light" autofocus>Отмена</button><button data-proceed>'+label+'</button></div><p class="status" role="status"></p>';
+function confirm(title,description,label,action,{summary='',warning='',pendingText=''}={}){
+  dialog.innerHTML='<h2 id="dialog-title">'+title+'</h2>'+summary+'<p>'+description+'</p>'+(warning?'<p><strong>'+warning+'</strong></p>':'')+'<div class="row"><button data-cancel class="light" autofocus>Отмена</button><button data-proceed>'+label+'</button></div><p class="status" role="status"></p>';
+  const cancel=dialog.querySelector('[data-cancel]');
+  let pending=false;
+  dialog.oncancel=e=>{if(pending)e.preventDefault();};
   dialog.showModal();
   button('[data-cancel]',()=>dialog.close(),dialog);
-  button('[data-proceed]',async()=>{await action();if(dialog.open)dialog.close();},dialog);
+  button('[data-proceed]',async b=>{
+    pending=true;
+    cancel.disabled=true;
+    if(pendingText)b.textContent=pendingText;
+    try{await action();if(dialog.open)dialog.close();}
+    finally{pending=false;cancel.disabled=false;b.textContent=label;}
+  },dialog);
 }
 const cash = v => Number.isInteger(v)?new Intl.NumberFormat('ru-RU').format(v)+' ₽':'';
 const detail = budget=>'<div class="note">Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'. Место уточнит организатор.</div>';
@@ -93,14 +132,16 @@ function card(html){
   app.innerHTML='<article class="card">'+html+'<p class="status" role="status"></p></article>';
   app.removeAttribute('aria-busy');
 }
-function invitation(invite,budget){
+function invitation(invite,budget,personalKey){
   const steps=[
     ['Заполни анкету','Подскажи, что тебе подарить, и сохрани личную ссылку.'],
-    ['Узнай, кому даришь','После жеребьёвки открой ссылку и прочитай пожелания.'],
+    ['Узнай, кому даришь','После жеребьёвки проверь результат по личной ссылке: там появятся получатель и его пожелания.'],
     ['Встретимся 25 декабря','Подготовь подарок. Место встречи уточнит организатор.']
   ];
   app.innerHTML='<div class="hero"><span class="tag">✳　Обмен 25 декабря'+(cash(budget)?' · Бюджет '+cash(budget):'')+'</span><h1>Тайный<br>Дед Мороз<br>ЭМИТ</h1><p>Закрытый обмен подарками для ребят ЭМИТа. Подари сюрприз кому-то из своих и получи свой!</p>'+
-    (invite?'<a class="btn" href="'+escape(url({join:invite,form:'1'}))+'">Участвовать　→</a>':'<span class="invite-help">Для участия открой приглашение от организатора</span>')+
+    (personalKey?'<a class="btn" href="'+escape(url({me:personalKey}))+'">Открыть мою игру →</a>':
+      invite?'<a class="btn" href="'+escape(url({join:invite,form:'1'}))+'">Участвовать　→</a>':
+      '<p class="invite-help"><strong><span aria-hidden="true">✉</span> Участие по приглашению</strong>Открой ссылку, которую тебе прислал организатор.</p>')+
     art+'</div><div class="steps">'+steps.map(([title,text],i)=>'<section><span class="num">'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+text+'</p></div></section>').join('')+'</div>';
   app.removeAttribute('aria-busy');
 }
@@ -120,6 +161,7 @@ function form(invite,info){
     try {
       key ??= crypto.randomUUID();
       await rpc('join',{invite,key,...Object.fromEntries(new FormData(f))});
+      rememberPersonal(key);
       if(nav!==requestNumber) return;
       history.replaceState(null,'',url({me:key}));
       await route();
@@ -130,11 +172,15 @@ function form(invite,info){
 function personal(key,state){
   const r=state.recipient;
   if(r){
-    card('<h2>Ты даришь подарок</h2><h3>'+escape(r.name)+'</h3><p class="wish">'+escape(r.wishes)+'</p>'+
+    card('<p class="player-status">Твой получатель определён</p><h2>Подарок для…</h2><h3>'+escape(r.name)+'</h3><p class="wish">'+escape(r.wishes)+'</p>'+
       (r.avoid?'<strong>Что не дарить</strong><p class="wish">'+escape(r.avoid)+'</p>':'')+detail(state.budget));
     return;
   }
-  card('<h2>Ты в игре!</h2><p>Анкета принята. Ждём жеребьёвку. Вернись сюда после неё и узнай, кому даришь и о чём этот человек мечтает.</p><label>Твоя личная ссылка<input class="personal-link" aria-label="Личная ссылка" readonly></label><p>Сохрани её и никому не пересылай: по ней открывается результат.</p><div class="row"><button data-copy>Скопировать ссылку</button><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget));
+  const closed=state.status==='closed';
+  card('<h2>Ты в игре!</h2><p>Анкета принята. Сохрани личную ссылку, чтобы узнать, кому дарить подарок.</p><div class="save-link"><label>Твоя личная ссылка<input class="personal-link" aria-label="Личная ссылка" readonly></label><button data-copy>Скопировать личную ссылку</button></div><p class="link-help">Добавь ссылку в закладки или сохрани в Избранном. Никому её не пересылай.</p><div class="note player-progress"><strong>'+
+    (closed?'Запись закрыта, ждём жеребьёвку':'Идёт запись')+'</strong><p>'+
+    (closed?'Организатор готовится провести жеребьёвку.':'Ждём остальных участников.')+
+    '</p><p>Уведомлений пока нет. Заглядывай сюда, чтобы проверить результат.</p><button data-refresh class="light">Обновить статус</button></div>'+detail(state.budget));
   app.querySelector('.personal-link').value=url({me:key});
   copy('[data-copy]',url({me:key}));
   button('[data-refresh]',route);
@@ -163,8 +209,15 @@ function organizer(key,invite,state,sessionLogin=false){
     confirm('Закрыть запись?','Новые анкеты больше не принимаются. Жеребьёвку запустишь отдельно.','Да, закрыть запись',
       async()=>{await rpc('close',{key,budget:input.value||null});await route();});
   });
-  button('[data-draw]',()=>confirm('Провести жеребьёвку?','Каждый получит одного адресата. Результаты сразу появятся по личным ссылкам. Изменить пары будет нельзя.','Да, распределить подарки',
-    async()=>{await rpc('draw',{key});await route();}));
+  button('[data-draw]',()=>confirm('Провести жеребьёвку?',
+    'Каждый участник получит одного адресата. Результаты сразу появятся по личным ссылкам.',
+    'Провести жеребьёвку',async()=>{await rpc('draw',{key});await route();},{
+      summary:'<dl class="draw-summary"><div><dt>Участники</dt><dd>'+state.names.length+
+        '</dd></div><div><dt>Бюджет на подарок</dt><dd>'+(cash(state.budget)||'Не задан')+
+        '</dd></div><div><dt>Обмен</dt><dd>25 декабря</dd></div></dl>',
+      warning:'Изменить пары будет нельзя.',
+      pendingText:'Распределяем подарки…'
+    }));
 }
 function openReset(key,state){
   const field=resetDialog.querySelector('#reset-word');
@@ -194,6 +247,7 @@ async function route(){
   const req=++requestNumber;
   const p=new URLSearchParams(location.hash.slice(1));
   organizerEntry.hidden=false;
+  offerMyGame(null);
   if(dialog.open)dialog.close();
   if(gate.open)gate.close();
   app.setAttribute('aria-busy','true');
@@ -219,23 +273,33 @@ async function route(){
     if(p.has('me')){
       const key=p.get('me');if(!keyShape.test(key))throw new Error('invalid_key');
       const s=await rpc('me',{key});
-      if(req===requestNumber)personal(key,s);
+      if(req===requestNumber){
+        if(!rememberedKey)rememberPersonal(key);
+        personal(key,s);
+      }
       return;
     }
     if(p.has('join')){
       const invite=p.get('join');if(!keyShape.test(invite))throw new Error('invalid_key');
-      const s=await rpc('info',{invite});
+      const [s,personalKey]=await Promise.all([rpc('info',{invite}),recoverPersonal()]);
       if(req!==requestNumber)return;
+      offerMyGame(personalKey);
       if(s.status!=='open')card('<h2>Запись закрыта</h2><p>Если ты уже в игре, открой свою личную ссылку.</p>'+detail(s.budget));
-      else if(p.get('form')==='1')form(invite,s);
-      else invitation(invite,s.budget);
+      else if(p.get('form')==='1'&&!personalKey)form(invite,s);
+      else invitation(invite,s.budget,personalKey);
       return;
     }
     if(location.hash)throw new Error('invalid_key');
-    invitation(null,null);
+    const personalKey=await recoverPersonal();
+    if(req!==requestNumber)return;
+    offerMyGame(personalKey);
+    invitation(null,null,personalKey);
   } catch(error){
     if(req!==requestNumber)return;
-    if(error.message==='invalid_key')card('<h2>Неверная ссылка</h2><p>'+messages.invalid_key+'</p>');
+    if(error.message==='invalid_key'){
+      if(p.get('me')&&p.get('me')===rememberedKey)rememberPersonal(null);
+      card('<h2>Неверная ссылка</h2><p>'+messages.invalid_key+'</p>');
+    }
     else{
       card('<h2>Не удалось открыть страницу</h2><button data-retry>Повторить</button>');
       status(message(error),true);
