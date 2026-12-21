@@ -196,3 +196,17 @@
 .budget-confirm{text-align:center}
 @media(max-width:600px){.budget-panel button{width:100%}}
 
+
+/* Manual organizer: Astra's red-and-cream roster. */
+.manual-card{color:#401a1b}
+.manual-card h2{color:#ab1022}
+.manual-progress{margin:18px 0;padding:14px 16px;background:#ffeadf;border-radius:16px;color:#981426}
+.manual-progress span,.manual-note{font-size:.92em}
+.manual-head,.manual-row{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1.25fr);gap:10px;align-items:center}
+.manual-head{padding:0 10px 6px;font-weight:bold;color:#981426}
+.manual-row{padding:8px 10px;border-bottom:1px solid #ebcdbf;overflow-wrap:anywhere}
+.manual-arrow{text-align:center;color:#ab1022}
+.manual-row select{box-sizing:border-box;width:100%;min-height:44px;background:#fffaf0;color:#401a1b;border:1px solid #deb6ac;border-radius:12px;padding:6px;font:inherit;text-overflow:ellipsis}
+.manual-row select:focus-visible{outline:3px solid #522025;outline-offset:2px}
+.manual-card .row{margin-top:16px}
+@media(max-width:440px){.manual-row,.manual-head{gap:4px;padding-inline:0;grid-template-columns:minmax(0,1fr) 16px minmax(0,1.2fr)}.manual-row select{font-size:.88em}}

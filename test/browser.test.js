@@ -9,13 +9,13 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
 test('phone browser: complete separate participant and organizer flow', {timeout:30000}, async()=>{
- const db=new PGlite({extensions:{pgcrypto}}), invite=randomUUID(), adminKey=randomUUID(), adminPassword=randomUUID();
+ const db=new PGlite({extensions:{pgcrypto}}), invite=randomUUID(), adminKey=randomUUID(), adminPassword=randomUUID(), manualPassword=randomUUID();
  const session=await chromium.launch({executablePath:process.env.CHROMIUM || await packagedChromium.executablePath(), args:['--no-sandbox']});
  const server=createServer(async(req,res)=>{
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent|budget)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent|budget|manual|manual_draw)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -44,6 +44,8 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/fixed-budget.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/budget-range.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/budget-ceiling.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/manual-draw.sql',import.meta.url),'utf8'));
+  await db.query("update santa.login_config set manual_password_hash=extensions.crypt($1,extensions.gen_salt('bf',4)) where id",[manualPassword]);
   const existing=randomUUID();
   await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
 
@@ -192,6 +194,28 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   assert.equal(await admin.getByLabel('Минимум, ₽').count(),0);
   await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
   await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
+  const manual=await session.newPage({viewport:{width:375,height:812}});
+  manual.setDefaultTimeout(5000);
+  await manual.goto(origin+'/#organizer');
+  await manual.locator('main').getByRole('button',{name:'Войти',exact:true}).click();
+  const manualGate=manual.getByRole('dialog',{name:'Кабинет организатора'});
+  await manualGate.getByLabel('Пароль',{exact:true}).fill(manualPassword);
+  await manualGate.getByRole('button',{name:'Войти',exact:true}).click();
+  await manual.getByRole('heading',{name:'Ручная жеребьёвка'}).waitFor();
+  assert.equal(await manual.locator('#org-open').isVisible(),false);
+  assert.equal(await manual.getByRole('button',{name:'Скопировать приглашение'}).count(),0);
+  assert.equal(await manual.evaluate(()=>document.documentElement.scrollWidth),375);
+  const receiver=manual.getByRole('combobox',{name:/Получатель: Варя Снегова/});
+  await receiver.selectOption({label:'Миша Зимин'});
+  await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
+  await manual.reload();
+  await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
+  await manual.getByRole('button',{name:'Опубликовать результаты'}).click();
+  const manualConfirm=manual.getByRole('dialog',{name:'Опубликовать результаты?'});
+  await manualConfirm.getByText('После публикации изменить назначения нельзя.').waitFor();
+  await manualConfirm.getByRole('button',{name:'Отмена',exact:true}).click();
+  await manual.close();
+
   await a.reload();
   await a.getByText('Запись закрыта, ждём жеребьёвку',{exact:true}).waitFor();
   await admin.getByRole('button',{name:'Запустить жеребьёвку'}).click();

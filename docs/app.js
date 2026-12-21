@@ -21,6 +21,9 @@ const messages = {
   budget_locked: 'Бюджет нельзя изменить до сброса игры.',
   invalid_budget: 'Введи целую сумму от 1 до 100 000 ₽.',
   profile_unavailable: 'Анкета недоступна. Обнови список участников.',
+  invalid_assignment: 'Проверь назначения: каждый получатель может быть выбран только один раз, и нельзя выбрать себя.',
+  manual_impossible: 'Один участник остался бы без получателя. Измени одно ручное назначение.',
+  already_drawn: 'Жеребьёвка уже проведена. Закрой окно и обнови список.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
   invalid_telegram: 'Укажи личный @username из настроек Telegram. Не номер телефона и не ссылку на канал.',
   invalid_portrait: 'Не удалось сохранить фото. Попробуй другое или удали его.',
@@ -389,6 +392,84 @@ function openReset(key,state){
   };
   resetDialog.showModal();
 }
+function manualOrganizer(key,state){
+  organizerEntry.hidden=true;
+  const people=state.participants, names=new Map(people.map(person=>[person.id,person.name]));
+  const drawn=state.status==='drawn', closed=state.status==='closed';
+  const draftKey='emit.manual.draft.'+state.round;
+  let draft={};
+  if(!drawn){ try{draft=JSON.parse(sessionStorage.getItem(draftKey))||{};}catch{} }
+  const picked=new Map(), reserved=new Set();
+  for(const person of people){
+    const to=draft[person.id];
+    if(names.has(to)&&to!==person.id&&!reserved.has(to)){picked.set(person.id,to);reserved.add(to);}
+  }
+  card('<section class="manual-card"><h2>Ручная жеребьёвка</h2>'+
+    (drawn?'<p>Жеребьёвка уже проведена. Изменить назначения нельзя.</p>':
+    '<p>Выбери получателей для тех, кого хочешь распределить вручную. Остальных сайт распределит случайно.</p>'+
+    '<div class="manual-progress" aria-live="polite"><strong data-manual-count></strong><br><span>Всего участников: '+people.length+'</span></div>')+
+    (people.length?'<div class="manual-head" aria-hidden="true"><span>Даритель</span><span></span><span>Получатель</span></div>':'')+
+    '<div data-manual-rows></div>'+
+    (!drawn?'<p class="manual-note" data-manual-note></p><button data-manual-publish disabled>Опубликовать результаты</button>':'')+
+    '<div class="row"><button class="light" data-manual-refresh>Обновить</button><button class="light" data-manual-exit>Выйти</button></div></section>');
+  const rows=app.querySelector('[data-manual-rows]');
+  const fields=new Map();
+  for(const person of people){
+    const row=document.createElement('div');row.className='manual-row';
+    const name=document.createElement('span');name.textContent=person.name;
+    const arrow=document.createElement('span');arrow.className='manual-arrow';arrow.textContent='→';arrow.setAttribute('aria-hidden','true');
+    if(drawn){
+      const receiver=document.createElement('strong');receiver.textContent=names.get(person.recipient)||'—';
+      row.append(name,arrow,receiver);
+    }else{
+      const select=document.createElement('select');select.setAttribute('aria-label','Получатель: '+person.name+' ('+(fields.size+1)+')');
+      select.add(new Option('Случайный получатель',''));
+      for(const to of people)if(to.id!==person.id)select.add(new Option(to.name,to.id));
+      select.value=picked.get(person.id)||'';
+      fields.set(person.id,select);
+      select.addEventListener('change',()=>{
+        if(select.value)picked.set(person.id,select.value);else picked.delete(person.id);
+        try{sessionStorage.setItem(draftKey,JSON.stringify(Object.fromEntries(picked)));}catch{}
+        update();
+      });
+      row.append(name,arrow,select);
+    }
+    rows.append(row);
+  }
+  const publish=app.querySelector('[data-manual-publish]');
+  function update(){
+    if(drawn)return;
+    const taken=new Set(picked.values()), count=picked.size, rest=people.length-count;
+    for(const select of fields.values())for(const option of select.options)
+      option.disabled=Boolean(option.value&&option.value!==select.value&&taken.has(option.value));
+    const impossible=rest===1&&people.some(p=>!picked.has(p.id)&&!taken.has(p.id));
+    app.querySelector('[data-manual-count]').textContent='Вручную: '+count+' · Автоматически: '+rest;
+    app.querySelector('[data-manual-note]').textContent=impossible?
+      'Один участник остался бы без получателя. Измени одно ручное назначение.':
+      !closed?'Публикация станет доступна после закрытия записи в обычном кабинете.':
+      'До публикации участники не видят назначения. Черновик хранится только в этой вкладке.';
+    publish.disabled=!closed||people.length<2||impossible;
+  }
+  update();
+  button('[data-manual-refresh]',route);
+  button('[data-manual-exit]',async()=>{try{await rpc('logout',{key});}finally{
+    try{sessionStorage.removeItem(draftKey);}catch{}
+    saveSession(null);await route();
+  }});
+  publish?.addEventListener('click',()=>{
+    const assignments=Object.fromEntries(picked);
+    confirm('Опубликовать результаты?',
+      'Выбранные тобой назначения сохранятся. Остальных сайт распределит случайно, без повторов и подарков себе.',
+      'Опубликовать результаты',async()=>{
+        await rpc('manual_draw',{key,round:state.round,assignments});
+        try{sessionStorage.removeItem(draftKey);}catch{}
+        await route();
+      },{summary:'<dl class="draw-summary"><div><dt>Участники</dt><dd>'+people.length+
+        '</dd></div><div><dt>Вручную</dt><dd>'+picked.size+'</dd></div><div><dt>Автоматически</dt><dd>'+
+        (people.length-picked.size)+'</dd></div></dl>',
+        warning:'После публикации изменить назначения нельзя.',pendingText:'Распределяем подарки…'});
+  });
+}
 async function route(){
   const req=++requestNumber;
   const p=new URLSearchParams(location.hash.slice(1));
@@ -403,8 +484,9 @@ async function route(){
       const token=organizerSession?.token;
       if(!keyShape.test(token||'')){ saveSession(null); card('<h2>Кабинет организатора</h2><p>Для доступа войди по паролю.</p><button data-login>Войти</button>');button('[data-login]',openLogin);return; }
       try{
-        const s=await rpc('admin',{key:token});
-        if(req===requestNumber)organizer(token,s,true);
+        const manual=organizerSession?.mode==='manual';
+        const s=await rpc(manual?'manual':'admin',{key:token});
+        if(req===requestNumber){if(manual)manualOrganizer(token,s);else organizer(token,s,true);}
       }catch(error){
         if(error.message==='invalid_key'&&req===requestNumber){saveSession(null);await route();return;}
         throw error;
@@ -486,7 +568,7 @@ gate.addEventListener('org-request',async()=>{
       return;
     }
     if(!keyShape.test(reply.token||'')){gate.setState('error');return;}
-    saveSession({token:reply.token});
+    saveSession({token:reply.token,mode:reply.mode==='manual'?'manual':'standard'});
     gate.close();
     history.replaceState(null,'','#organizer');
     await route();
