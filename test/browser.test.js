@@ -46,6 +46,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/budget-ceiling.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../backend/manual-draw.sql',import.meta.url),'utf8'));
   await db.query("update santa.login_config set manual_password_hash=extensions.crypt($1,extensions.gen_salt('bf',4)) where id",[manualPassword]);
+  await db.exec(await readFile(new URL('../backend/full-manual-access.sql',import.meta.url),'utf8'));
   const existing=randomUUID();
   await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
 
@@ -115,6 +116,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await publicPage.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
   assert.equal(new URL(publicPage.url()).hash,'#organizer');
   assert.equal(await publicPage.locator('#org-open').isVisible(),false);
+  assert.equal(await publicPage.getByRole('button',{name:'Ручная жеребьёвка'}).count(),0);
   await publicPage.getByRole('heading',{name:'Установи бюджет подарка'}).waitFor();
   assert.equal(await publicPage.getByRole('button',{name:'Скопировать приглашение'}).count(),0);
   assert.equal(await publicPage.getByRole('button',{name:/Зафиксировать бюджет/}).isEnabled(),false);
@@ -201,6 +203,11 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const manualGate=manual.getByRole('dialog',{name:'Кабинет организатора'});
   await manualGate.getByLabel('Пароль',{exact:true}).fill(manualPassword);
   await manualGate.getByRole('button',{name:'Войти',exact:true}).click();
+  await manual.getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
+  assert.equal(await manual.locator('#reset-open').isVisible(),true);
+  assert.equal(await manual.getByRole('button',{name:'Провести случайную жеребьёвку'}).isVisible(),true);
+  assert.equal(await manual.getByRole('button',{name:/Открыть анкету/}).count(),2);
+  await manual.getByRole('button',{name:'Ручная жеребьёвка'}).click();
   await manual.getByRole('heading',{name:'Ручная жеребьёвка'}).waitFor();
   assert.equal(await manual.locator('#org-open').isVisible(),false);
   assert.equal(await manual.getByRole('button',{name:'Скопировать приглашение'}).count(),0);
@@ -208,7 +215,8 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const receiver=manual.getByRole('combobox',{name:/Получатель: Варя Снегова/});
   await receiver.selectOption({label:'Миша Зимин'});
   await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
-  await manual.reload();
+  await manual.getByRole('button',{name:/Вернуться в кабинет/}).click();
+  await manual.getByRole('button',{name:'Ручная жеребьёвка'}).click();
   await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
   await manual.getByRole('button',{name:'Опубликовать результаты'}).click();
   const manualConfirm=manual.getByRole('dialog',{name:'Опубликовать результаты?'});

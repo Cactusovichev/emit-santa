@@ -10,9 +10,11 @@ const myGameEntry = document.querySelector('#my-game-entry');
 const resetDialog = document.querySelector('#reset-dialog');
 const sessionKey = 'emit.organizer.session.v1';
 let organizerSession = null;
+let manualView = false;
 try { organizerSession = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
 function saveSession(value){
   organizerSession=value;
+  if(!value)manualView=false;
   try { if(value) sessionStorage.setItem(sessionKey,JSON.stringify(value)); else sessionStorage.removeItem(sessionKey); } catch {}
 }
 const messages = {
@@ -317,7 +319,7 @@ function participantList(state){
     (p.can_view===true&&keyShape.test(p.id||'')?'<button class="light" data-application-id="'+escape(p.id)+'">Открыть анкету →</button>':'<small class="application-private">Нет согласия на просмотр</small>')+
     '</div></li>').join('');
 }
-function organizer(key,state,sessionLogin=false){
+function organizer(key,state,sessionLogin=false,manualMode=false){
   organizerEntry.hidden=true;
   const open=state.status==='open', closed=state.status==='closed';
   const amount=cash(state.budget), waiting=open&&!amount;
@@ -331,7 +333,9 @@ function organizer(key,state,sessionLogin=false){
     '<div class="row"><button class="light" data-refresh>Обновить список</button>'+(sessionLogin?'<button class="light" data-signout>Выйти</button>':'')+'</div><hr>'+
     '<h3>Участники · '+state.names.length+'</h3>'+
     (state.names.length?'<ol class="names">'+participantList(state)+'</ol>':'<p>Здесь появятся первые анкеты. Для жеребьёвки нужны хотя бы два человека.</p>')+
-    (waiting?'':open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>Запустить жеребьёвку</button>':'<p>Получатели доступны по личным ссылкам.</p>'));
+    (waiting?'':open?'<button data-close>Закрыть запись</button>':closed?'<button data-draw>'+(manualMode?'Провести случайную жеребьёвку':'Запустить жеребьёвку')+'</button>':'<p>Получатели доступны по личным ссылкам.</p>')+
+    (manualMode?'<div class="row"><button class="light" data-show-manual>Ручная жеребьёвка</button></div>'+
+      (state.status==='drawn'?'':'<p class="link-help">Выбери отдельных получателей, остальных распределим случайно.</p>'):''));
   if(keyShape.test(state.round||'')){
     app.querySelector('article').insertAdjacentHTML('beforeend', '<div class="reset-zone"> <p class="link-help">Чтобы изменить бюджет, придётся начать игру заново. Анкеты и результаты будут удалены.</p><button type="button" class="reset-trigger" id="reset-open" aria-haspopup="dialog" aria-controls="reset-dialog"> Обнулить и перезапустить </button> </div>');
     button('#reset-open',()=>openReset(key,state));
@@ -339,6 +343,7 @@ function organizer(key,state,sessionLogin=false){
   app.querySelectorAll('[data-application-id]').forEach(b=>b.onclick=()=>openApplication(key,b.dataset.applicationId));
   copy('[data-invite]',url({join:invite||''}));
   button('[data-refresh]',route);
+  button('[data-show-manual]',async()=>{manualView=true;await route();});
   button('[data-signout]',async()=>{await rpc('logout',{key});saveSession(null);history.replaceState(null,'',url({}));await route();});
   const maxInput=app.querySelector('[name=budget_max]'), budgetButton=app.querySelector('[data-fix-budget]');
   if(maxInput&&budgetButton){
@@ -404,7 +409,7 @@ function manualOrganizer(key,state){
     const to=draft[person.id];
     if(names.has(to)&&to!==person.id&&!reserved.has(to)){picked.set(person.id,to);reserved.add(to);}
   }
-  card('<section class="manual-card"><h2>Ручная жеребьёвка</h2>'+
+  card('<section class="manual-card"><div class="row"><button class="light" data-manual-back>← Вернуться в кабинет</button></div><h2>Ручная жеребьёвка</h2>'+
     (drawn?'<p>Жеребьёвка уже проведена. Изменить назначения нельзя.</p>':
     '<p>Выбери получателей для тех, кого хочешь распределить вручную. Остальных сайт распределит случайно.</p>'+
     '<div class="manual-progress" aria-live="polite"><strong data-manual-count></strong><br><span>Всего участников: '+people.length+'</span></div>')+
@@ -451,6 +456,7 @@ function manualOrganizer(key,state){
     publish.disabled=!closed||people.length<2||impossible;
   }
   update();
+  button('[data-manual-back]',async()=>{manualView=false;await route();});
   button('[data-manual-refresh]',route);
   button('[data-manual-exit]',async()=>{try{await rpc('logout',{key});}finally{
     try{sessionStorage.removeItem(draftKey);}catch{}
@@ -485,8 +491,9 @@ async function route(){
       if(!keyShape.test(token||'')){ saveSession(null); card('<h2>Кабинет организатора</h2><p>Для доступа войди по паролю.</p><button data-login>Войти</button>');button('[data-login]',openLogin);return; }
       try{
         const manual=organizerSession?.mode==='manual';
-        const s=await rpc(manual?'manual':'admin',{key:token});
-        if(req===requestNumber){if(manual)manualOrganizer(token,s);else organizer(token,s,true);}
+        const showManual=manual&&manualView;
+        const s=await rpc(showManual?'manual':'admin',{key:token});
+        if(req===requestNumber){if(showManual)manualOrganizer(token,s);else organizer(token,s,true,manual);}
       }catch(error){
         if(error.message==='invalid_key'&&req===requestNumber){saveSession(null);await route();return;}
         throw error;

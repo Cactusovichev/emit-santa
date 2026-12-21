@@ -28,14 +28,16 @@ test('scoped manual draw publishes only a valid complete assignment', async()=>{
   const [a,b,c]=people.map(p=>p.id);
   const login=await rpc('login',{password:manualPassword}), key=login.token;
   assert.equal(login.mode,'manual');assert.equal(login.invite,undefined);
-  await assert.rejects(rpc('admin',{key}),/invalid_key/);
+  await db.exec(await readFile(new URL('../backend/full-manual-access.sql',import.meta.url),'utf8'));
+  assert.equal((await rpc('admin',{key})).status,'open');
+  assert.equal((await rpc('admin',{key})).invite,invite);
   await assert.rejects(rpc('manual',{key:old}),/invalid_key/);
   const state=await rpc('manual',{key});
   assert.equal(state.participants.length,4);
   assert.deepEqual(Object.keys(state.participants[0]).sort(),['id','name']);
   const draw=(assignments,round=state.round)=>rpc('manual_draw',{key,round,assignments});
   await assert.rejects(draw({[a]:b}),/close_first/);
-  await rpc('close',{key:old});
+  assert.equal((await rpc('close',{key})).status,'closed');
   await assert.rejects(draw({[a]:a}),/invalid_assignment/);
   await assert.rejects(draw({[a]:b,[c]:b}),/invalid_assignment/);
   await assert.rejects(draw({[a]:randomUUID()}),/invalid_assignment/);
