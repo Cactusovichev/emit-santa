@@ -24,6 +24,7 @@ const messages = {
   invalid_budget: 'Введи целую сумму от 1 до 100 000 ₽.',
   profile_unavailable: 'Анкета недоступна. Обнови список участников.',
   invalid_assignment: 'Проверь назначения: каждый получатель может быть выбран только один раз, и нельзя выбрать себя.',
+  draft_conflict: 'Черновик изменился на другом устройстве. Нажми «Обновить», чтобы увидеть последнюю версию.',
   manual_impossible: 'Один участник остался бы без получателя. Измени одно ручное назначение.',
   already_drawn: 'Жеребьёвка уже проведена. Закрой окно и обнови список.',
   invalid_form: 'Проверь имя и фамилию и заполни обязательные поля.',
@@ -402,13 +403,17 @@ function manualOrganizer(key,state){
   const people=state.participants, names=new Map(people.map(person=>[person.id,person.name]));
   const drawn=state.status==='drawn', closed=state.status==='closed';
   const draftKey='emit.manual.draft.'+state.round;
-  let draft={};
-  if(!drawn){ try{draft=JSON.parse(sessionStorage.getItem(draftKey))||{};}catch{} }
-  const picked=new Map(), reserved=new Set();
-  for(const person of people){
-    const to=draft[person.id];
-    if(names.has(to)&&to!==person.id&&!reserved.has(to)){picked.set(person.id,to);reserved.add(to);}
+  function validPicks(draft){
+    const choices=new Map(), reserved=new Set();
+    for(const person of people){
+      const to=draft?.[person.id];
+      if(names.has(to)&&to!==person.id&&!reserved.has(to)){choices.set(person.id,to);reserved.add(to);}
+    }
+    return choices;
   }
+  let picked=validPicks(state.assignments), version=state.draft_version, saving=false, stale=false;
+  let legacy=null;
+  if(!drawn){try{legacy=sessionStorage.getItem(draftKey);}catch{}}
   card('<section class="manual-card"><div class="row"><button class="light" data-manual-back>← Вернуться в кабинет</button></div><h2>Ручная жеребьёвка</h2>'+
     (drawn?'<p>Жеребьёвка уже проведена. Изменить назначения нельзя.</p>':
     '<p>Выбери получателей для тех, кого хочешь распределить вручную. Остальных сайт распределит случайно.</p>'+
@@ -433,41 +438,82 @@ function manualOrganizer(key,state){
       select.value=picked.get(person.id)||'';
       fields.set(person.id,select);
       select.addEventListener('change',()=>{
-        if(select.value)picked.set(person.id,select.value);else picked.delete(person.id);
-        try{sessionStorage.setItem(draftKey,JSON.stringify(Object.fromEntries(picked)));}catch{}
-        update();
+        const next=new Map(picked);
+        if(select.value)next.set(person.id,select.value);else next.delete(person.id);
+        void persist(next);
       });
       row.append(name,arrow,select);
     }
     rows.append(row);
   }
-  const publish=app.querySelector('[data-manual-publish]');
+  const view=app.querySelector('.manual-card');
+  const publish=view.querySelector('[data-manual-publish]');
+  const back=view.querySelector('[data-manual-back]');
+  const refresh=view.querySelector('[data-manual-refresh]');
+  const exit=view.querySelector('[data-manual-exit]');
+  const notice=app.querySelector('.status');
+  function feedback(label,error=false){
+    notice.textContent=label;
+    notice.classList.toggle('error',error);
+    notice.classList.toggle('note',Boolean(label));
+  }
+  async function persist(next,migrate=false){
+    if(saving||stale)return;
+    saving=true;
+    update();
+    feedback('Сохраняем черновик…');
+    try{
+      const answer=await rpc('manual_save',{key,round:state.round,version,assignments:Object.fromEntries(next)});
+      picked=next;
+      version=answer.draft_version;
+      if(migrate){try{sessionStorage.removeItem(draftKey);}catch{}}
+      feedback('Черновик сохранён.');
+    }catch(error){
+      stale=['draft_conflict','round_changed','already_drawn','invalid_key'].includes(error.message);
+      feedback(error.message==='offline'?'Не удалось подтвердить сохранение. Обнови черновик и проверь назначение.':
+        error.message==='invalid_key'?'Сессия истекла. Войди снова.':message(error),true);
+      if(error.message==='offline')stale=true;
+    }finally{
+      saving=false;
+      update();
+    }
+  }
   function update(){
     if(drawn)return;
     const taken=new Set(picked.values()), count=picked.size, rest=people.length-count;
-    for(const select of fields.values())for(const option of select.options)
-      option.disabled=Boolean(option.value&&option.value!==select.value&&taken.has(option.value));
+    for(const [giver,select] of fields){
+      select.disabled=saving||stale;
+      select.value=picked.get(giver)||'';
+      for(const option of select.options)
+        option.disabled=Boolean(option.value&&option.value!==select.value&&taken.has(option.value));
+    }
+    back.disabled=refresh.disabled=exit.disabled=saving;
     const impossible=rest===1&&people.some(p=>!picked.has(p.id)&&!taken.has(p.id));
-    app.querySelector('[data-manual-count]').textContent='Вручную: '+count+' · Автоматически: '+rest;
-    app.querySelector('[data-manual-note]').textContent=impossible?
+    view.querySelector('[data-manual-count]').textContent='Вручную: '+count+' · Автоматически: '+rest;
+    view.querySelector('[data-manual-note]').textContent=impossible?
       'Один участник остался бы без получателя. Измени одно ручное назначение.':
-      !closed?'Публикация станет доступна после закрытия записи в обычном кабинете.':
-      'До публикации участники не видят назначения. Черновик хранится только в этой вкладке.';
-    publish.disabled=!closed||people.length<2||impossible;
+      !closed?'Черновик сохраняется для всех устройств. Публикация доступна после закрытия записи.':
+      'Черновик сохранён в игре. До публикации участники не видят назначения.';
+    publish.disabled=saving||stale||!closed||people.length<2||impossible;
   }
   update();
   button('[data-manual-back]',async()=>{manualView=false;await route();});
   button('[data-manual-refresh]',route);
   button('[data-manual-exit]',async()=>{try{await rpc('logout',{key});}finally{
-    try{sessionStorage.removeItem(draftKey);}catch{}
     saveSession(null);await route();
   }});
+  if(legacy&&version===0){
+    try{
+      const previous=validPicks(JSON.parse(legacy));
+      if(previous.size)void persist(previous,true);
+    }catch{}
+  }
   publish?.addEventListener('click',()=>{
-    const assignments=Object.fromEntries(picked);
+    const confirmedVersion=version;
     confirm('Опубликовать результаты?',
       'Выбранные тобой назначения сохранятся. Остальных сайт распределит случайно, без повторов и подарков себе.',
       'Опубликовать результаты',async()=>{
-        await rpc('manual_draw',{key,round:state.round,assignments});
+        await rpc('manual_publish',{key,round:state.round,version:confirmedVersion});
         try{sessionStorage.removeItem(draftKey);}catch{}
         await route();
       },{summary:'<dl class="draw-summary"><div><dt>Участники</dt><dd>'+people.length+

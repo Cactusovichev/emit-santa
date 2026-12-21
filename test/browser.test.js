@@ -15,7 +15,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   try {
    const path=new URL(req.url,'http://localhost').pathname;
    if(path==='/config.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end('export const config={url:location.origin,key:"test"}')}
-   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent|budget|manual|manual_draw)$/);
+   const rpc=path.match(/^\/rest\/v1\/rpc\/santa_(info|join|me|admin|close|draw|login|logout|reset|profile|consent|budget|manual|manual_draw|manual_save|manual_publish)$/);
    if(rpc){
     let body=''; for await(const part of req) body+=part;
     await db.exec('set role anon');
@@ -47,6 +47,7 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   await db.exec(await readFile(new URL('../backend/manual-draw.sql',import.meta.url),'utf8'));
   await db.query("update santa.login_config set manual_password_hash=extensions.crypt($1,extensions.gen_salt('bf',4)) where id",[manualPassword]);
   await db.exec(await readFile(new URL('../backend/full-manual-access.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../backend/shared-manual-draft.sql',import.meta.url),'utf8'));
   const existing=randomUUID();
   await db.query("insert into santa.person(key_hash,name,wishes) values(santa.hash($1),'Старая анкета','Чай')",[existing]);
 
@@ -194,8 +195,6 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   assert.equal(await admin.locator('#org-open').isVisible(),false);
   assert.doesNotMatch(await admin.locator('main').innerText(),/Фотография|varya_test|misha_test/u);
   assert.equal(await admin.getByLabel('Минимум, ₽').count(),0);
-  await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
-  await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
   const manual=await session.newPage({viewport:{width:375,height:812}});
   manual.setDefaultTimeout(5000);
   await manual.goto(origin+'/#organizer');
@@ -203,9 +202,10 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   const manualGate=manual.getByRole('dialog',{name:'Кабинет организатора'});
   await manualGate.getByLabel('Пароль',{exact:true}).fill(manualPassword);
   await manualGate.getByRole('button',{name:'Войти',exact:true}).click();
-  await manual.getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
+  await manual.locator('main').getByRole('heading',{name:'Кабинет организатора',exact:true}).waitFor();
+  await manual.getByRole('button',{name:'Ручная жеребьёвка'}).waitFor();
   assert.equal(await manual.locator('#reset-open').isVisible(),true);
-  assert.equal(await manual.getByRole('button',{name:'Провести случайную жеребьёвку'}).isVisible(),true);
+  assert.equal(await manual.getByRole('button',{name:'Закрыть запись'}).isVisible(),true);
   assert.equal(await manual.getByRole('button',{name:/Открыть анкету/}).count(),2);
   await manual.getByRole('button',{name:'Ручная жеребьёвка'}).click();
   await manual.getByRole('heading',{name:'Ручная жеребьёвка'}).waitFor();
@@ -214,10 +214,29 @@ test('phone browser: complete separate participant and organizer flow', {timeout
   assert.equal(await manual.evaluate(()=>document.documentElement.scrollWidth),375);
   const receiver=manual.getByRole('combobox',{name:/Получатель: Варя Снегова/});
   await receiver.selectOption({label:'Миша Зимин'});
+  await manual.getByText('Черновик сохранён.',{exact:true}).waitFor();
+  assert.equal(await manual.getByRole('button',{name:'Опубликовать результаты'}).isEnabled(),false);
+  const secondManual=await session.newPage({viewport:{width:375,height:812}});
+  secondManual.setDefaultTimeout(5000);
+  await secondManual.goto(origin+'/#organizer');
+  await secondManual.locator('main').getByRole('button',{name:'Войти',exact:true}).click();
+  const secondGate=secondManual.getByRole('dialog',{name:'Кабинет организатора'});
+  await secondGate.getByLabel('Пароль',{exact:true}).fill(manualPassword);
+  await secondGate.getByRole('button',{name:'Войти',exact:true}).click();
+  await secondManual.getByRole('button',{name:'Ручная жеребьёвка'}).click();
+  await secondManual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
+  assert.equal(await secondManual.getByRole('combobox',{name:/Получатель: Варя Снегова/}).locator('option:checked').innerText(),'Миша Зимин');
+  await secondManual.getByRole('button',{name:'Выйти',exact:true}).click();
+  await secondManual.close();
+
   await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
   await manual.getByRole('button',{name:/Вернуться в кабинет/}).click();
   await manual.getByRole('button',{name:'Ручная жеребьёвка'}).click();
   await manual.getByText('Вручную: 1 · Автоматически: 1').waitFor();
+  await admin.getByRole('button',{name:'Закрыть запись',exact:true}).click();
+  await admin.getByRole('button',{name:'Да, закрыть запись',exact:true}).click();
+  await manual.getByRole('button',{name:'Обновить',exact:true}).click();
+  await manual.waitForFunction(()=>!document.querySelector('[data-manual-publish]')?.disabled);
   await manual.getByRole('button',{name:'Опубликовать результаты'}).click();
   const manualConfirm=manual.getByRole('dialog',{name:'Опубликовать результаты?'});
   await manualConfirm.getByText('После публикации изменить назначения нельзя.').waitFor();
